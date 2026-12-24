@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env
+data/
+*.sqlite*
+qr/.session/
+qr/.wwebjs_cache/
+.env.*
+!.env.example
+qr/.wwebjs_auth/
+qr/.wwebjs_cache/
+*.session
+*.db
+*.db-wal
+*.db-shm

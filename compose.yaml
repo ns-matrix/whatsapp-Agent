@@ -1,0 +1,16 @@
+services:
+  hub:
+    build: .
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      DB_PATH: /app/data/hub.sqlite
+    ports:
+      - "127.0.0.1:3035:3035"
+    volumes:
+      - hub_data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+volumes:
+  hub_data:
