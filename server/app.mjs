@@ -2,7 +2,7 @@ import express from 'express';
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { openStore, provider, validProvider, complete, intake, processMessage, safeEqual, signature, now } from './core.mjs';
+import { openStore, provider, validProvider, completeDetailed, listModels, providerError, intake, processMessage, safeEqual, signature, now } from './core.mjs';
 import { syncWebsite,saveManual } from './knowledge.mjs';
 export function createApp(env=process.env,fetcher=fetch){
  if(!env.ADMIN_TOKEN||env.ADMIN_TOKEN.length<16)throw Error('ADMIN_TOKEN must contain at least 16 characters.');
@@ -41,7 +41,7 @@ export function createApp(env=process.env,fetcher=fetch){
  async function drain(){
   if(busy)return;busy=true;
   try{
-   for(const row of s.all("SELECT id FROM messages WHERE state='queued' ORDER BY rowid LIMIT 40"))await processMessage(s,row.id,env,fetcher);
+   for(const row of s.all("SELECT id FROM messages WHERE state IN ('queued','retry_queued') ORDER BY rowid LIMIT 40"))await processMessage(s,row.id,env,fetcher);
    for(const row of pending())await delivery(row);
   }finally{busy=false;}
  }
@@ -75,12 +75,33 @@ export function createApp(env=process.env,fetcher=fetch){
  });
  app.use('/api',auth);
  app.get('/api/state',(_q,r)=>{
-  const p=provider(s,env);r.json({live:live||qrLive(),qrLive:qrLive(),qrStatus:Date.now()-qrHeartbeat<18000?qrStatus:'offline',knowledgeLastSync:s.setting('knowledgeLastSync'),replyMode:s.setting('replyMode','review'),provider:{baseURL:p.baseURL,model:p.model,hasKey:!!p.apiKey},channels:{wa:!!(env.WA_TOKEN&&env.WA_PHONE_ID&&env.WA_APP_SECRET&&env.WA_VERIFY_TOKEN&&env.WA_GRAPH_VERSION),telegram:!!(env.TELEGRAM_TOKEN&&env.TELEGRAM_WEBHOOK_SECRET&&telegramUsers.size),qr:env.QR_ENABLED==='true'},contacts:s.all('SELECT * FROM contacts ORDER BY updated DESC LIMIT 200'),messages:s.all('SELECT * FROM messages ORDER BY rowid DESC LIMIT 1000').reverse(),leads:s.all('SELECT l.*,c.name,c.external,c.channel FROM leads l JOIN contacts c ON c.id=l.contact ORDER BY l.updated DESC LIMIT 200'),knowledge:s.all('SELECT * FROM knowledge ORDER BY url LIMIT 500'),logs:s.all('SELECT * FROM logs ORDER BY id DESC LIMIT 100')});
+  const p=provider(s,env);r.json({live:live||qrLive(),qrLive:qrLive(),qrStatus:Date.now()-qrHeartbeat<18000?qrStatus:'offline',knowledgeLastSync:s.setting('knowledgeLastSync'),replyMode:s.setting('replyMode','review'),provider:{baseURL:p.baseURL,model:p.model,hasKey:!!p.apiKey,configError:p.configError,lastTest:s.setting('providerLastTest','')},aiRuns:s.all('SELECT * FROM ai_runs ORDER BY rowid DESC LIMIT 1500'),aiStats:s.get("SELECT COUNT(*) total,SUM(CASE WHEN status IN ('success','unstructured') THEN 1 ELSE 0 END) success,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) failed,SUM(CASE WHEN status='skipped' THEN 1 ELSE 0 END) skipped,ROUND(AVG(CASE WHEN status IN ('success','unstructured') THEN latency_ms END)) avgLatency FROM ai_runs"),channels:{wa:!!(env.WA_TOKEN&&env.WA_PHONE_ID&&env.WA_APP_SECRET&&env.WA_VERIFY_TOKEN&&env.WA_GRAPH_VERSION),telegram:!!(env.TELEGRAM_TOKEN&&env.TELEGRAM_WEBHOOK_SECRET&&telegramUsers.size),qr:env.QR_ENABLED==='true'},contacts:s.all('SELECT * FROM contacts ORDER BY updated DESC LIMIT 200'),messages:s.all('SELECT * FROM messages ORDER BY rowid DESC LIMIT 1000').reverse(),leads:s.all('SELECT l.*,c.name,c.external,c.channel FROM leads l JOIN contacts c ON c.id=l.contact ORDER BY l.updated DESC LIMIT 200'),knowledge:s.all('SELECT * FROM knowledge ORDER BY url LIMIT 500'),logs:s.all('SELECT * FROM logs ORDER BY id DESC LIMIT 100')});
  });
  app.put('/api/provider',(q,r)=>{
-  try{const url=validProvider(q.body.baseURL,q.body.model);s.set('baseURL',url);s.set('model',q.body.model);if(q.body.apiKey!==undefined)s.set('apiKey',s.seal(String(q.body.apiKey)));s.log('provider.updated');r.json({ok:true});}catch(e){r.status(400).json({error:e.message});}
+  try{const url=validProvider(q.body.baseURL,q.body.model);s.set('baseURL',url);s.set('model',q.body.model);if(q.body.apiKey!==undefined)s.set('apiKey',s.seal(String(q.body.apiKey)));s.set('providerLastTest','');s.log('provider.updated');r.json({ok:true});}catch(e){r.status(400).json({error:e.message});}
  });
- app.post('/api/provider/test',async(_q,r)=>{try{const answer=await complete(provider(s,env),[{role:'user',content:'Reply with OK.'}],fetcher);r.json({answer});}catch{r.status(502).json({error:'Provider test failed. Check URL, model and API key.'});}});
+ app.post('/api/provider/test',async(_q,r)=>{
+  try{const result=await completeDetailed(provider(s,env),[{role:'user',content:'Reply with OK.'}],fetcher);const summary={ok:true,model:result.model,latency:result.latency,at:now()};s.set('providerLastTest',JSON.stringify(summary));s.log('llm.test','Success · '+result.latency+' ms');r.json(result);}
+  catch(e){const err=providerError(e);s.set('providerLastTest',JSON.stringify({ok:false,error:err.message,at:now()}));s.log('llm.test_failed',err.message);r.status(502).json({error:err.message,code:err.code});}
+ });
+ app.get('/api/provider/models',async(_q,r)=>{try{r.json({models:await listModels(provider(s,env),fetcher)});}catch(e){const err=providerError(e);r.status(502).json({error:err.message,code:err.code});}});
+ app.post('/api/retry/:id',(q,r)=>{
+  const m=s.get("SELECT m.*,c.mode FROM messages m JOIN contacts c ON c.id=m.contact WHERE m.id=? AND direction='in' AND state IN ('ai_failed','interrupted')",q.params.id);
+  if(!m)return r.status(409).json({error:'Only failed or interrupted inbound messages can be retried'});
+  if(m.mode==='human')return r.status(409).json({error:'Resume AI before retrying this conversation'});
+  s.run("UPDATE messages SET state='retry_queued' WHERE id=?",m.id);s.log('llm.retry','Retry queued as review draft');r.json({ok:true});
+ });
+ app.get('/api/reports',(_q,r)=>{
+  const reports=s.all(`SELECT c.id,c.name,c.external,c.channel,c.mode,c.updated,l.state lead_state,l.requirement,l.details,
+   (SELECT COUNT(*) FROM messages WHERE contact=c.id AND direction='in') incoming,
+   (SELECT COUNT(*) FROM messages WHERE contact=c.id AND direction='out') outgoing,
+   (SELECT COUNT(*) FROM messages WHERE contact=c.id AND direction='out' AND state='sent') sent,
+   (SELECT COUNT(*) FROM messages WHERE contact=c.id AND state='ai_failed') unresolved,
+   (SELECT COUNT(*) FROM ai_runs WHERE contact=c.id AND status IN ('success','unstructured')) llm_success,
+   (SELECT COUNT(*) FROM ai_runs WHERE contact=c.id AND status='failed') llm_failed
+   FROM contacts c LEFT JOIN leads l ON c.id=l.contact WHERE c.channel<>'telegram' ORDER BY c.updated DESC LIMIT 1000`).map(c=>({...c,latest:s.get("SELECT status,model,intent,language,summary,next_action,error,created FROM ai_runs WHERE contact=? ORDER BY rowid DESC LIMIT 1",c.id)||null,latestAnalysis:s.get("SELECT intent,language,summary,next_action,created FROM ai_runs WHERE contact=? AND status='success' ORDER BY rowid DESC LIMIT 1",c.id)||null}));
+  r.json({reports,generated:now()});
+ });
  app.put('/api/qr/live',(q,r)=>{
   if(env.QR_ENABLED!=='true'||typeof q.body.enabled!=='boolean')return r.status(400).json({error:'Enable QR in the .env file first'});
   if(q.body.enabled&&q.body.confirm!==true)return r.status(400).json({error:'Explicit confirmation is required'});
@@ -94,7 +115,7 @@ export function createApp(env=process.env,fetcher=fetch){
  app.post('/api/reply/:id',(q,r)=>{
   const c=s.get('SELECT * FROM contacts WHERE id=?',q.params.id);if(!c)return r.sendStatus(404);
   if(typeof q.body.body!=='string'||!q.body.body.trim()||q.body.body.length>3500)return r.sendStatus(400);
-  s.run('INSERT INTO messages(id,contact,direction,body,state,created) VALUES(?,?,?,?,?,?)',randomUUID(),c.id,'out',q.body.body,'pending',now());s.log('manual.reply',c.channel);r.json({ok:true});
+  s.run('INSERT INTO messages(id,contact,direction,body,state,created,origin) VALUES(?,?,?,?,?,?,?)',randomUUID(),c.id,'out',q.body.body,'pending',now(),'manual');s.log('manual.reply',c.channel);r.json({ok:true});
  });
  app.post('/api/review/:id',(q,r)=>{
   if(!['approve','reject'].includes(q.body.action))return r.sendStatus(400);

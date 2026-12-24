@@ -1,3 +1,18 @@
+# NX Agent Hub v1.2 — LLM-first conversation intelligence
+
+**Upgrade from v1.1:** Stop the running launcher, then run `git pull --ff-only`, `upgrade.cmd`, and `start-hub.cmd`. Your database, .env, catalogue and QR session remain in place. Keep live delivery paused while verifying the provider.
+
+- Every meaningful text message, including the first greeting, uses the saved OpenAI-compatible LLM. Emoji-only reactions and unsupported attachments are skipped; safety and explicit human-handover messages use clear deterministic rules. The model classifies messages and can intentionally ignore unrelated chats and acknowledgements.
+- No silent repeated generic fallback. A missing or failing provider marks the inbound message AI failed and records a sanitized diagnostic (401, 404, 429, timeout, invalid/empty response, connection or key decryption issue). No customer reply is sent for a failed LLM attempt.
+- Settings → Save provider → Test saved provider. The configured base URL may be a base such as http://127.0.0.1:31415/v1 or a full /chat/completions URL. Load saved provider models reads an optional /models endpoint; if not supported, enter the exact model ID from your provider. Success shows actual returned model ID and latency. API keys and raw provider error bodies are not logged.
+- Inbox shows model, intent, latency, token usage if supplied and reply origin. Old v1.1 messages are marked legacy/unverified. Retry AI as draft queues a failed inbound message without auto-sending old replies; approve it manually if appropriate. Non-JSON model output is also held for review. Unsupported media is not analyzed.
+- Reports: per-conversation model summaries and next actions, captured lead fields, counts, failed calls, intent/language, model latency and token usage, local CSV and JSON export. AI summaries are suggestions requiring verification; exact extracted customer details are evidence-checked against inbound text. Use exports only for authorized business operations.
+- The external LLM receives bounded customer conversation context and approved business knowledge. Use a trusted provider and appropriate customer privacy/retention controls. Existing legacy messages are not retroactively reanalyzed.
+
+Verify with a dedicated test account or Playground, then enable live QR when satisfied. Do not upload credentials or actual customer message logs.
+
+---
+
 # NX Agent Hub v1.1 — WhatsApp Service Automation
 
 Karma Fire Protection LLP customer support and CRM. The QR adapter now supports both private number and LID identifiers, reports its actual connection status, and responds automatically when the operator enables live delivery and Automatic reply mode. The local database and QR session from v1.0 are preserved by in-place upgrades.

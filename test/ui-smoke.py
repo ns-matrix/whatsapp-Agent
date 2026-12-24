@@ -1,12 +1,26 @@
 """Optional UI smoke test. Requires Python Playwright and Chromium; uses isolated DB."""
-import os, subprocess, tempfile, time, urllib.request
+import os, subprocess, tempfile, time, urllib.request, json, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[1]
 PORT=os.environ.get("UI_TEST_PORT","3047")
 TOKEN="local-ui-test-only-token"
+class MockLLM(BaseHTTPRequestHandler):
+    def do_POST(self):
+        request=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        text=request['messages'][-1]['content']
+        greeting=text=='Hello'
+        reply={"reply":"Welcome to Karma Fire Protection LLP! I am your AI assistant." if greeting else "I can record your quotation enquiry. Which site area?", "action":"reply", "intent":"greeting" if greeting else "quotation", "lead":not greeting, "summary":text, "details":{}}
+        payload=json.dumps({"model":"mock-ui","choices":[{"message":{"content":json.dumps(reply)}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type","application/json")
+        self.send_header("Content-Length",str(len(payload)))
+        self.end_headers();self.wfile.write(payload)
+mock=ThreadingHTTPServer(("127.0.0.1",0),MockLLM)
+threading.Thread(target=mock.serve_forever,daemon=True).start()
 with tempfile.TemporaryDirectory() as temp:
-    env={**os.environ,"ADMIN_TOKEN":TOKEN,"CONFIG_SECRET":"local-test-only-secret","DB_PATH":str(Path(temp)/"test.sqlite"),"PORT":PORT,"HOST":"127.0.0.1","LIVE_SEND":"false","LLM_BASE_URL":"","LLM_MODEL":"","LLM_API_KEY":""}
+    env={**os.environ,"ADMIN_TOKEN":TOKEN,"CONFIG_SECRET":"local-test-only-secret","DB_PATH":str(Path(temp)/"test.sqlite"),"PORT":PORT,"HOST":"127.0.0.1","LIVE_SEND":"false","LLM_BASE_URL":"http://127.0.0.1:"+str(mock.server_port)+"/v1","LLM_MODEL":"mock-ui","LLM_API_KEY":"","KNOWLEDGE_AUTO_SYNC":"false","QR_ENABLED":"false"}
     server=subprocess.Popen(["node","server/index.mjs"],cwd=ROOT,env=env)
     try:
         url="http://127.0.0.1:"+PORT
@@ -34,9 +48,11 @@ with tempfile.TemporaryDirectory() as temp:
             page.get_by_text("Welcome to Karma Fire Protection LLP",exact=False).wait_for()
             page.get_by_role("button",name="I need a quotation for 10 extinguishers").click()
             page.get_by_role("button",name="Send test").click()
-            page.get_by_text("Thank you for contacting Karma Fire Protection LLP",exact=False).wait_for()
+            page.get_by_text("I can record your quotation enquiry",exact=False).wait_for()
             page.get_by_role("button",name="Leads",exact=True).click()
             page.get_by_text("I need a quotation for 10 extinguishers",exact=True).wait_for()
+            page.get_by_role("button",name="Reports",exact=True).click()
+            page.get_by_role("heading",name="Conversation intelligence").wait_for()
             page.get_by_role("button",name="Settings",exact=True).click()
             page.get_by_label("Base URL").fill("http://127.0.0.1:31415/v1")
             page.get_by_label("Model ID").fill("test-model")
@@ -51,3 +67,4 @@ with tempfile.TemporaryDirectory() as temp:
     finally:
         server.terminate()
         server.wait(timeout=10)
+        mock.shutdown();mock.server_close()
