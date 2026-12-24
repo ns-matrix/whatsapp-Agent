@@ -1,3 +1,16 @@
+# NX Agent Hub v1.4 verification
+
+- TypeScript and Vite production build: PASS.
+- Node functional suite: 41 passed, 0 failed.
+- Rapid messages are combined into one model call and captured with per-message evidence.
+- New inbound messages supersede in-flight answers; separate contacts can process concurrently.
+- Transient errors retry with backoff, exhausted attempts produce no reply.
+- Parallel model race rejects invalid unstructured contenders.
+- Office lookup refuses to infer office from a customer locality.
+- Public website HTML fixture extracts an address in unapproved state; local/private URL checks tested.
+- Existing v1.0 migration, QR dry-run, human takeover, CRM and memory tests still pass.
+- Tests use synthetic LLM responses and website fixtures; no real messages sent. Live provider latency, actual website crawl and visual browser verification are not claimed.
+
 # NX Agent Hub v1.3 verification
 
 - TypeScript and Vite production build: PASS.

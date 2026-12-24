@@ -1,3 +1,4 @@
+import {skills,saveSkill,routing,saveRouting} from './skills.mjs';
 import {getFields,saveField,staffValue,noteSave,noteDelete,profile} from './memory.mjs';
 import express from 'express';
 import { resolve } from 'node:path';
@@ -15,7 +16,7 @@ export function createApp(env=process.env,fetcher=fetch){
  let qrHeartbeat=0,qrStatus='offline';
  const pending=()=>s.all("SELECT m.*,c.channel,c.external,c.mode FROM messages m JOIN contacts c ON c.id=m.contact WHERE m.state='pending' AND m.direction='out' ORDER BY m.rowid LIMIT 50");
  const delivery=async(m)=>{
-  if(m.channel==='sandbox'||!(m.channel==='qr'?qrLive():live)){s.run("UPDATE messages SET state='simulated' WHERE id=?",m.id);return;}
+  if(m.channel==='sandbox'||!(m.channel==='qr'?qrLive():live)){s.run("UPDATE messages SET state='simulated' WHERE id=? AND state='pending'",m.id);return;}
   if(m.channel==='qr')return;
   if(m.channel==='wa'){
    const last=s.get("SELECT MAX(created) last FROM messages WHERE contact=? AND direction='in'",m.contact)?.last;
@@ -38,13 +39,24 @@ export function createApp(env=process.env,fetcher=fetch){
    s.run("UPDATE messages SET state='sent' WHERE id=?",m.id);s.log('reply.sent',m.channel);
   }catch{s.run("UPDATE messages SET state='delivery_unknown' WHERE id=?",m.id);s.log('delivery.error',m.channel+' — check provider before retry');}
  };
- let busy=false;
- async function drain(){
-  if(busy)return;busy=true;
-  try{
-   for(const row of s.all("SELECT id FROM messages WHERE state IN ('queued','retry_queued') ORDER BY rowid LIMIT 40"))await processMessage(s,row.id,env,fetcher);
-   for(const row of pending())await delivery(row);
-  }finally{busy=false;}
+ const active=new Map();
+ let delivering=false;
+ async function drain({force=true}={}){
+  const cfg=routing(s),jobs=[];
+  const groups=s.all("SELECT contact,MAX(received_ms) latest,MAX(retry_at) due,MIN(rowid) seq FROM messages WHERE state IN ('queued','retry_queued','retry_wait') GROUP BY contact ORDER BY seq LIMIT 100");
+  for(const group of groups){
+   if(active.size>=cfg.contacts)break;
+   if(active.has(group.contact)||group.due>Date.now()||(!force&&Date.now()-group.latest<cfg.debounce))continue;
+   const rows=s.all("SELECT id,state FROM messages WHERE contact=? AND state IN ('queued','retry_queued','retry_wait') ORDER BY rowid",group.contact);
+   const manual=rows.find(x=>x.state==='retry_queued'),batch=manual?rows.filter(x=>x.state==='retry_queued'):rows.filter(x=>x.state!=='retry_queued');
+   if(!batch.length)continue;
+   const id=batch.at(-1).id;
+   const job=processMessage(s,id,env,fetcher,{batchIds:batch.map(x=>x.id)}).catch(()=>{for(const row of batch)s.run("UPDATE messages SET state='ai_failed' WHERE id=? AND state='processing'",row.id);s.log('queue.error','Processing failed; no reply sent');}).finally(()=>active.delete(group.contact));
+   active.set(group.contact,job);jobs.push(job);
+  }
+  if(!delivering){delivering=true;try{for(const row of pending())await delivery(row);}finally{delivering=false}}
+  await Promise.allSettled(jobs);
+  if(!delivering){delivering=true;try{for(const row of pending())await delivery(row);}finally{delivering=false}}
  }
  // Interrupted jobs are flagged for review rather than blindly re-sending.
  s.run("UPDATE messages SET state='interrupted' WHERE state='processing'");
@@ -75,6 +87,10 @@ export function createApp(env=process.env,fetcher=fetch){
   r.sendStatus(200);
  });
  app.use('/api',auth);
+ app.get('/api/skills',(_q,r)=>r.json({skills:skills(s),routing:routing(s)}));
+ app.put('/api/skills/:id',(q,r)=>{try{saveSkill(s,q.params.id,q.body);r.json({ok:true});}catch(e){r.status(400).json({error:e.message});}});
+ app.post('/api/skills',(q,r)=>{try{const id=randomUUID();saveSkill(s,id,q.body);r.json({id});}catch(e){r.status(400).json({error:e.message});}});
+ app.put('/api/routing',(q,r)=>{try{saveRouting(s,q.body);r.json({ok:true});}catch(e){r.status(400).json({error:e.message});}});
  app.get('/api/state',(_q,r)=>{
   const p=provider(s,env);r.json({live:live||qrLive(),qrLive:qrLive(),qrStatus:Date.now()-qrHeartbeat<18000?qrStatus:'offline',knowledgeLastSync:s.setting('knowledgeLastSync'),replyMode:s.setting('replyMode','review'),provider:{baseURL:p.baseURL,model:p.model,hasKey:!!p.apiKey,configError:p.configError,lastTest:s.setting('providerLastTest','')},aiRuns:s.all('SELECT * FROM ai_runs ORDER BY rowid DESC LIMIT 1500'),aiStats:s.get("SELECT COUNT(*) total,SUM(CASE WHEN status IN ('success','unstructured') THEN 1 ELSE 0 END) success,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) failed,SUM(CASE WHEN status='skipped' THEN 1 ELSE 0 END) skipped,ROUND(AVG(CASE WHEN status IN ('success','unstructured') THEN latency_ms END)) avgLatency FROM ai_runs"),channels:{wa:!!(env.WA_TOKEN&&env.WA_PHONE_ID&&env.WA_APP_SECRET&&env.WA_VERIFY_TOKEN&&env.WA_GRAPH_VERSION),telegram:!!(env.TELEGRAM_TOKEN&&env.TELEGRAM_WEBHOOK_SECRET&&telegramUsers.size),qr:env.QR_ENABLED==='true'},contacts:s.all('SELECT * FROM contacts ORDER BY updated DESC LIMIT 200'),messages:s.all('SELECT * FROM messages ORDER BY rowid DESC LIMIT 1000').reverse(),leads:s.all('SELECT l.*,c.name,c.external,c.channel FROM leads l JOIN contacts c ON c.id=l.contact ORDER BY l.updated DESC LIMIT 200'),knowledge:s.all('SELECT * FROM knowledge ORDER BY url LIMIT 500'),logs:s.all('SELECT * FROM logs ORDER BY id DESC LIMIT 100')});
  });
@@ -90,7 +106,7 @@ export function createApp(env=process.env,fetcher=fetch){
   const m=s.get("SELECT m.*,c.mode FROM messages m JOIN contacts c ON c.id=m.contact WHERE m.id=? AND direction='in' AND state IN ('ai_failed','interrupted')",q.params.id);
   if(!m)return r.status(409).json({error:'Only failed or interrupted inbound messages can be retried'});
   if(m.mode==='human')return r.status(409).json({error:'Resume AI before retrying this conversation'});
-  s.run("UPDATE messages SET state='retry_queued' WHERE id=?",m.id);s.log('llm.retry','Retry queued as review draft');r.json({ok:true});
+  if(m.batch_id)s.run("UPDATE messages SET state='retry_queued',retry_at=0 WHERE contact=? AND batch_id=? AND state IN ('ai_failed','interrupted')",m.contact,m.batch_id);else s.run("UPDATE messages SET state='retry_queued',retry_at=0 WHERE id=?",m.id);s.log('llm.retry','Retry queued as review draft');r.json({ok:true});
  });
  // Dedicated customer memory endpoints; business-only, authenticated and scoped to the exact contact ID.
  const memoryAction=(fn)=>(q,r)=>{try{r.json(fn(q));}catch(e){r.status(400).json({error:e.message});}};
@@ -139,8 +155,8 @@ export function createApp(env=process.env,fetcher=fetch){
   for(const k of ['customerName','company','siteLocation','service','requirement','quantity','preferredTime'])if(typeof q.body[k]==='string')staffValue(s,q.params.id,k,{value:q.body[k].slice(0,500),locked:true});r.json({ok:true});
  });
  app.put('/api/leads/:id',(q,r)=>{if(!['new','contacted','qualified','closed'].includes(q.body.state))return r.sendStatus(400);if(!s.run('UPDATE leads SET state=?,updated=? WHERE contact=?',q.body.state,now(),q.params.id).changes)return r.sendStatus(404);r.json({ok:true});});
- let syncing=false;async function runSync(){if(syncing)throw Error('Website sync already running');syncing=true;try{return await syncWebsite(s,fetcher);}finally{syncing=false;}}
- app.post('/api/knowledge/sync',async(_q,r)=>{try{r.json(await runSync());}catch(e){r.status(409).json({error:e.message});}});
+ let syncing=false;async function runSync(url){if(syncing)throw Error('Website sync already running');syncing=true;try{return await syncWebsite(s,fetcher,url);}finally{syncing=false;}}
+ app.post('/api/knowledge/sync',async(q,r)=>{try{r.json(await runSync(q.body?.url||undefined));}catch(e){r.status(409).json({error:e.message});}});
  app.post('/api/knowledge/manual',(q,r)=>{try{r.json({id:saveManual(s,q.body)});}catch(e){r.status(400).json({error:e.message});}});
  app.put('/api/knowledge/manual/:id',(q,r)=>{try{r.json({id:saveManual(s,q.body,q.params.id)});}catch(e){r.status(400).json({error:e.message});}});
  app.delete('/api/knowledge/manual/:id',(q,r)=>{if(!s.run("DELETE FROM knowledge WHERE id=? AND id LIKE 'manual-%'",q.params.id).changes)return r.sendStatus(404);r.json({ok:true});});
