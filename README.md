@@ -1,0 +1,168 @@
+# NX Agent Hub v1.1 — WhatsApp Service Automation
+
+Karma Fire Protection LLP customer support and CRM. The QR adapter now supports both private number and LID identifiers, reports its actual connection status, and responds automatically when the operator enables live delivery and Automatic reply mode. The local database and QR session from v1.0 are preserved by in-place upgrades.
+
+## Windows: existing v1.0 installation
+
+1. Stop both old CMD processes with Ctrl+C. Back up your existing project, including `.env`, `data/` and `qr/.session/` privately. These contain confidential configuration, conversation records and WhatsApp session credentials.
+2. If your old installation was extracted from ZIP rather than Git, clone the repository to a NEW folder:
+   ```cmd
+   git clone https://github.com/ns-matrix/whatsapp-Agent.git
+   cd whatsapp-Agent
+   ```
+   Copy the old `.env` and the entire `data/` and `qr/.session/` folders into this directory (same relative paths). If you already cloned this repository, stop the running app and run `git pull --ff-only` instead. Never upload these private files.
+3. Run `upgrade.cmd`, then install the QR dependencies in `qr/` if they are not already installed:
+   ```cmd
+   cd qr
+   npm install
+   cd ..
+   start-hub.cmd
+   ```
+   The launcher runs the backend and QR worker in one console. Keep it open. Optional `install-autostart.cmd` creates a Windows Startup shortcut after a local confirmation; it runs after sign-in, not as a background service.
+4. Sign in at http://127.0.0.1:3035 using your existing ADMIN_TOKEN. Start with live delivery OFF. Existing pairing should persist if copied correctly; if prompted, scan with a dedicated authorized test account.
+5. Settings: save provider base URL/model/API key and test it; choose Automatic reply when ready. Knowledge: sync website, inspect retrieved content, approve only verified entries. The website sync starts automatically if stale and checks hourly, refreshing after 24 hours; changed content is unapproved.
+6. Knowledge → Add knowledge: save/edit/delete local service, product, FAQ, policy or company entries; title, keywords, description and approval flag. Export JSON backs up catalogue data; new data is retrieved as context, not used to train the model.
+7. Test via Playground, or send a message from a separate dedicated test account. Overview shows adapter READY only when the worker reports a heartbeat. Enable live QR in Overview only when ready. The switch is persisted independently of global LIVE_SEND and only affects QR. No restart needed; Pause live stops new claims (an in-flight send may finish).
+8. Lead capture stores service interest, site area, company/building, stated name, quantity, requirements and preferred time. The model may propose fields only from customer text; the server checks evidence, and staff can edit in Leads. Keep data collection minimal, obtain consent for follow-up, and comply with your privacy obligations. AI will identify itself as an assistant, mirror the customer's language and ask relevant follow-ups.
+
+The current website retrieval extracted six core service cards and additional public company/workflow information from the homepage. It extracts static public markup, not arbitrary JavaScript navigation or private backend data. No products or prices are pre-invented; add approved facts yourself.
+
+## Update later
+
+```cmd
+cd /d C:\path\to\whatsapp-Agent
+git pull --ff-only
+upgrade.cmd
+start-hub.cmd
+```
+
+Do not run two instances. Do not commit secrets, SQLite files, WhatsApp sessions, node_modules or generated builds. The QR adapter is unofficial and only suitable for controlled testing; use official Cloud API for production. Actual customer messages were not sent in automated verification. Review all outputs before live deployment.
+
+---
+
+## Original setup and API reference
+
+Working local-first WhatsApp customer-support MVP and Telegram text assistant. React + TypeScript, Express, Node.js 24, SQLite, OpenAI-compatible chat completions. No real customer messages are sent by default.
+
+## Quick start (Windows CMD)
+
+1. Extract the ZIP, open CMD in the `nx-agent-hub` folder, install Node.js **24 LTS** (Node 22.13+ also supports the required SQLite API).
+2. Run:
+
+```bat
+setup.cmd
+notepad .env
+npm start
+```
+
+Copy the generated **ADMIN_TOKEN** from your private local .env into the sign-in screen at **http://127.0.0.1:3035**. Never post the token, API keys, or bot token in chat or GitHub. The setup script generates random admin and encryption secrets if blank and preserves existing values.
+
+Linux/macOS:
+
+```bash
+cp .env.example .env
+node -e 'const fs=require("fs"),c=require("crypto");let x=fs.readFileSync(".env","utf8");for(const k of ["ADMIN_TOKEN","CONFIG_SECRET"])x=x.replace(new RegExp("^"+k+"=$","m"),k+"="+c.randomBytes(32).toString("hex"));fs.writeFileSync(".env",x)'
+npm ci
+npm run build
+npm start
+```
+
+The included `dist/` is an already-built UI; building regenerates it. Use `npm start` to run the Node service, which serves both the dashboard and API. For frontend development run `npm run ui` alongside the backend.
+
+## First test: WhatsApp without WhatsApp credentials
+
+- Open **Playground** and send "Hello". A deterministic safe greeting is returned.
+- Send "I need a quotation for 10 extinguishers." A test CRM lead is created. Without approved matching knowledge the assistant offers human follow-up.
+- Open **Inbox** to inspect the transcript, take over/resume AI, send simulated manual replies, and review drafts.
+- In **Settings**, enter the base URL (e.g. your NX Matrix gateway `http://127.0.0.1:31415/v1`), exact model ID and API key, save and test. The test calls only the configured model, and can incur provider charges. No key is returned to the UI.
+- Open **Knowledge**, sync the company's live website, inspect the excerpts and approve only verified information. Your website must be reachable from the server. New or changed excerpts require separate approval. No business claims are pre-seeded.
+- Use a fresh test customer ID, or resume AI on an existing test customer before testing RAG. A model request is made only when approved matching website chunks are found. Retrieval is lexical keyword overlap, not embeddings.
+- Check **Activity** for sanitized event logs, and **Leads** for status changes.
+
+## Architecture
+
+```
+WhatsApp Cloud webhook ─┐
+Telegram private webhook ├─> signed ingress -> SQLite queue -> agent + approved RAG
+QR POC bridge ──────────┘                                  |-> lead capture / handover
+Dashboard sandbox ─────────────────────────────────────────|-> drafts / review
+                                                                |-> delivery gate
+                                                                |-> simulated / provider
+```
+
+Data is stored in `data/hub.sqlite`. Back up the database and CONFIG_SECRET securely, preferably with the service stopped. Provider API keys saved through Settings are encrypted using AES-256-GCM, with CONFIG_SECRET as the key source (ADMIN_TOKEN fallback if not set). Keep CONFIG_SECRET stable across restarts and independent of ADMIN_TOKEN. Customer records themselves are not encrypted at rest; use access-controlled encrypted storage. The service is single-instance, local-first, and has bounded history/retrieval, not a distributed queue.
+
+## WhatsApp Cloud API (recommended for production)
+
+Use an authorized Meta Business account with a WhatsApp Business app, registered number and API access. Start with Meta's dedicated test number.
+
+Populate .env:
+- WA_TOKEN: authorized access token
+- WA_PHONE_ID: phone number ID, not the human-readable phone number
+- WA_APP_SECRET: app secret used to validate webhook signatures
+- WA_VERIFY_TOKEN: random webhook verification string you choose
+- WA_GRAPH_VERSION: supported Graph API version displayed in your app configuration (format vNN.N)
+
+Restart the service after editing. Expose **only webhook routes** through an HTTPS reverse proxy (or a controlled dev tunnel); bind the admin UI locally or behind trusted network/authentication. Set the webhook callback to `https://YOUR-HOST/webhooks/whatsapp`, use WA_VERIFY_TOKEN to verify, and subscribe to messages. Inbound notifications must pass the X-Hub-Signature-256 HMAC check and phone ID check. Duplicates are stored only once.
+
+Keep LIVE_SEND=false while testing; simulated replies are not actually delivered. For QR, keep the separate dashboard live switch off as well. When business owners explicitly authorize real messages, test with a dedicated test account, then set LIVE_SEND=true locally and restart. Keep review mode enabled until response quality is verified. Approval only dispatches queued replies; delivery status is recorded independently. Free-form replies are restricted to the 24-hour window from the latest inbound message timestamp. Out-of-window sends are marked expired; template-based re-engagement is not implemented. Comply with Meta's policies, customer consent and privacy requirements. Messages are text only; media is recorded as unsupported attachment notices.
+
+Official references:
+- https://developers.facebook.com/docs/graph-api/webhooks/getting-started
+- https://developers.facebook.com/docs/whatsapp/cloud-api/overview
+
+## Telegram text assistant
+
+Create a bot with BotFather and get its token. Set TELEGRAM_TOKEN, a random TELEGRAM_WEBHOOK_SECRET (letters/digits/underscore/hyphen), and TELEGRAM_ALLOWED_USERS as comma-separated numeric Telegram user IDs (not names).
+Only private messages from these users are accepted. After exposing the webhook via HTTPS, register using the Bot API `setWebhook` method with URL `https://YOUR-HOST/webhooks/telegram` and the same secret_token. Do this on your trusted machine; do not expose the token in logs or browser history. Restart with LIVE_SEND=false until ready. Telegram uses separate history from the business inbox. It can perform text LLM tasks; Instagram/video extraction, document processing, arbitrary tools and task execution are not yet implemented.
+Bot API reference: https://core.telegram.org/bots/api#setwebhook
+
+## Optional QR POC
+
+The separate qr/ worker uses the unofficial whatsapp-web.js adapter. It is experimental, can break or create account restrictions, and is **not recommended for production**. Use a separate authorized test account and never connect a real customer number for testing.
+
+1. Set QR_ENABLED=true, keep LIVE_SEND=false, restart hub.
+2. From CMD: `cd qr`, `npm install`, `npm start`.
+3. On a different device scan the QR code shown in the terminal. Persist and protect qr/.session.
+4. Inbox receives supported one-to-one text messages. In dry run the hub never lets this worker claim live messages. To enable approved test delivery, use Overview → Enable live with the connected QR worker.
+
+The worker requires Chromium/Puppeteer dependencies and internet access. QR pairing was reported connected by the operator in v1.0, but the upgraded adapter has not been exercised against a real account. Handles private number or LID identifiers, not group conversations.
+
+## Docker
+
+Copy/generate .env secrets as above; change the LLM_BASE_URL for a host-based provider to `http://host.docker.internal:31415/v1` (your provider must allow connections from the container; keep its endpoint private). Docker Compose exposes only local port 3035 and persists SQLite via a named volume.
+
+```bash
+docker compose up -d --build
+docker compose logs -f hub
+docker compose down
+```
+
+QR worker is intentionally excluded from the main image. Never run two instances against the same SQLite data directory. Use TLS, admin authentication/rate limiting at the gateway, webhook request limits and monitored backups for any public deployment. Docker recipe is supplied but not built in this environment.
+
+## Tests
+
+```bash
+npm test
+npm run build
+```
+
+Functional tests use a mock website and LLM, ephemeral database and signed synthetic webhook events; they cannot send real customer messages. An optional Python Playwright UI smoke test is included: install Python Playwright and its Chromium browser, build UI, then `python test/ui-smoke.py`. Optional CHROMIUM_PATH and UI_SCREENSHOT environment variables select a browser and screenshot destination.
+
+## Existing GitHub projects reviewed before this build
+
+- [Karma website backup](https://github.com/ns-matrix/karmafireprotection_Backup): public HTML/JS + Supabase admin, suitable as a knowledge source but its README warns that mockup content needs verification.
+- [WhatsApp Message Manager Android](https://github.com/ns-matrix/whatsapp-message-manager-android): WebView companion only; separate Node backend not present in that repository.
+- [NX Agent Studio](https://github.com/ns-matrix/nx-agent-studio): Python/FastAPI SQLite orchestration for synthetic agents, not a Node messaging service.
+- [NX Matrix Teams AI](https://github.com/ns-matrix/nxmatrix-teams-ai): Python Teams bot, useful provider configuration pattern, not reusable directly for these channels.
+
+This package is a standalone new implementation; no repository or live services were modified.
+
+## Scope and reliability
+
+- Review-by-default and LIVE_SEND=false protect against accidental customer delivery. Explicitly approve business facts and replies. AI responses can still be inaccurate and require human verification, especially technical fire-safety questions.
+- No bulk outbound marketing, templates, autonomous external action, media extraction, Supabase sync, or notifications to a separate human inbox.
+- Lead capture uses simple heuristic matching; update statuses in the dashboard. Human handover pauses AI for that contact; use inbox for manual handling.
+- Recovery flags interrupted and uncertain delivery jobs rather than blindly re-sending. Inspect provider delivery status manually before any retry. Provider status is HTTP acceptance, not recipient read/delivery.
+- The admin bearer token is stored in browser sessionStorage, intended for a trusted local operator. Public production requires stronger access controls, rate limits, retention rules, encryption at rest, robust review and monitoring.
+- Actual Meta, Telegram, QR account and live LLM connectivity require your credentials and were not tested. The included synthetic test suite does not use external delivery.
