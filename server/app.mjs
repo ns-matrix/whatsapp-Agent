@@ -1,3 +1,4 @@
+import {getFields,saveField,staffValue,noteSave,noteDelete,profile} from './memory.mjs';
 import express from 'express';
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -91,6 +92,16 @@ export function createApp(env=process.env,fetcher=fetch){
   if(m.mode==='human')return r.status(409).json({error:'Resume AI before retrying this conversation'});
   s.run("UPDATE messages SET state='retry_queued' WHERE id=?",m.id);s.log('llm.retry','Retry queued as review draft');r.json({ok:true});
  });
+ // Dedicated customer memory endpoints; business-only, authenticated and scoped to the exact contact ID.
+ const memoryAction=(fn)=>(q,r)=>{try{r.json(fn(q));}catch(e){r.status(400).json({error:e.message});}};
+ app.get('/api/memory/fields',(_q,r)=>r.json({fields:getFields(s)}));
+ app.post('/api/memory/fields',memoryAction(q=>({key:saveField(s,q.body)})));
+ app.put('/api/memory/fields/:key',memoryAction(q=>({key:saveField(s,q.body,q.params.key)})));
+ app.get('/api/memory/contact/:id',memoryAction(q=>profile(s,q.params.id,{before:Number(q.query.before)||null,limit:Number(q.query.limit)||60})));
+ app.put('/api/memory/contact/:id/field/:key',memoryAction(q=>{staffValue(s,q.params.id,q.params.key,q.body);return {ok:true};}));
+ app.post('/api/memory/contact/:id/notes',memoryAction(q=>({id:noteSave(s,q.params.id,q.body)})));
+ app.put('/api/memory/contact/:id/notes/:note',memoryAction(q=>({id:noteSave(s,q.params.id,q.body,q.params.note)})));
+ app.delete('/api/memory/contact/:id/notes/:note',memoryAction(q=>{noteDelete(s,q.params.id,q.params.note);return {ok:true};}));
  app.get('/api/reports',(_q,r)=>{
   const reports=s.all(`SELECT c.id,c.name,c.external,c.channel,c.mode,c.updated,l.state lead_state,l.requirement,l.details,
    (SELECT COUNT(*) FROM messages WHERE contact=c.id AND direction='in') incoming,
@@ -100,7 +111,7 @@ export function createApp(env=process.env,fetcher=fetch){
    (SELECT COUNT(*) FROM ai_runs WHERE contact=c.id AND status IN ('success','unstructured')) llm_success,
    (SELECT COUNT(*) FROM ai_runs WHERE contact=c.id AND status='failed') llm_failed
    FROM contacts c LEFT JOIN leads l ON c.id=l.contact WHERE c.channel<>'telegram' ORDER BY c.updated DESC LIMIT 1000`).map(c=>({...c,latest:s.get("SELECT status,model,intent,language,summary,next_action,error,created FROM ai_runs WHERE contact=? ORDER BY rowid DESC LIMIT 1",c.id)||null,latestAnalysis:s.get("SELECT intent,language,summary,next_action,created FROM ai_runs WHERE contact=? AND status='success' ORDER BY rowid DESC LIMIT 1",c.id)||null}));
-  r.json({reports,generated:now()});
+  r.json({reports:reports.map(c=>{const p=profile(s,c.id,{includeHistory:false});return {...c,memoryStage:p.stage,completed:p.completed,required:p.required,memoryFields:p.fields.filter(f=>f.enabled&&f.memory?.value).map(f=>({key:f.key,label:f.label,value:f.memory.value,source:f.memory.source})),memorySummary:p.summary,memoryNextAction:p.nextAction}}),generated:now()});
  });
  app.put('/api/qr/live',(q,r)=>{
   if(env.QR_ENABLED!=='true'||typeof q.body.enabled!=='boolean')return r.status(400).json({error:'Enable QR in the .env file first'});
@@ -125,8 +136,7 @@ export function createApp(env=process.env,fetcher=fetch){
  });
  app.put('/api/leads/:id/details',(q,r)=>{
   const row=s.get('SELECT details FROM leads WHERE contact=?',q.params.id);if(!row)return r.sendStatus(404);
-  const details={};for(const k of ['customerName','company','siteLocation','service','requirement','quantity','preferredTime'])if(typeof q.body[k]==='string')details[k]=q.body[k].slice(0,500);
-  s.run('UPDATE leads SET details=?,updated=? WHERE contact=?',JSON.stringify(details),now(),q.params.id);r.json({ok:true});
+  for(const k of ['customerName','company','siteLocation','service','requirement','quantity','preferredTime'])if(typeof q.body[k]==='string')staffValue(s,q.params.id,k,{value:q.body[k].slice(0,500),locked:true});r.json({ok:true});
  });
  app.put('/api/leads/:id',(q,r)=>{if(!['new','contacted','qualified','closed'].includes(q.body.state))return r.sendStatus(400);if(!s.run('UPDATE leads SET state=?,updated=? WHERE contact=?',q.body.state,now(),q.params.id).changes)return r.sendStatus(404);r.json({ok:true});});
  let syncing=false;async function runSync(){if(syncing)throw Error('Website sync already running');syncing=true;try{return await syncWebsite(s,fetcher);}finally{syncing=false;}}

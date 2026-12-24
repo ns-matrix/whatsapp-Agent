@@ -1,13 +1,15 @@
-# NX Agent Hub v1.2 verification
+# NX Agent Hub v1.3 verification
 
-- TypeScript/Vite production build: PASS.
-- Node functional test suite: 27 passed, zero failed (includes parent suites).
-- LLM-first initial greeting, returned model identity, provider token usage: PASS with a synthetic provider.
-- Missing/failed API calls create visible failure rather than generic reply; 401/429 sanitized diagnostics: PASS.
-- Ignored emoji/media and LLM-classified acknowledgement: PASS.
-- Explicit retry generates a review draft even in automatic mode; duplicate retry blocked: PASS.
-- Structured lead evidence validation and per-contact report: PASS.
-- Unstructured provider output reviewed; empty/reasoning-only response rejected: PASS.
-- Previous catalogue, QR dry-run, Webhook, SQLite migration and handover tests still pass.
-- Live customer messages: zero. Real QR and user's custom model not exercised here.
-- Browser UI test supplied; not executed because Chromium was unavailable in the environment. Test locally after setup.
+- TypeScript and Vite production build: PASS.
+- Node functional suite: 35 passed, 0 failed (includes parent suites).
+- Customer memory custom required fields, message evidence and workflow readiness: PASS.
+- Explicit customer information captured before lead creation: PASS.
+- Profile isolation between customer IDs; fabricated fields rejected: PASS.
+- Staff notes private by default; explicitly shared notes included for correct customer only: PASS.
+- Staff locked data protected; changes recorded with provenance: PASS.
+- SQLite restart persistence, relevant older message context, paged history: PASS.
+- Disabled custom fields retain history; required-field completion recalculates: PASS.
+- Report includes custom memory fields and stage: PASS.
+- All previous LLM, lead, webhook, catalogue, QR and upgrade tests: PASS.
+- No real customer messages sent; mock LLM and synthetic events.
+- Browser smoke test not run: Chromium unavailable. Local live LLM/QR and UI verification pending.

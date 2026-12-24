@@ -1,3 +1,25 @@
+# NX Agent Hub v1.3 — Customer memory and enquiry workflow
+
+Upgrade an existing clone: stop the running launcher, run `git pull --ff-only`, `upgrade.cmd`, then `start-hub.cmd`. Existing SQLite data, .env, and WhatsApp session remain in place.
+
+## Customer memory
+
+Open **Memory** or **Inbox → Memory** on a business customer:
+- Profile: individually persisted data, cumulative model summary, language, next action and enquiry-readiness indicator.
+- Notes: add/edit/delete internal notes. Private by default. Share a note with the configured LLM only with explicit authorization. Do not store credentials/payment/identity documents. Shared notes may already have been transmitted when later withdrawn; they cannot be recalled from downstream providers or delivered conversations.
+- History: browse all saved messages for this customer, loading older pages as needed. Profile JSON export contains currently loaded history, with a flag when history is partial.
+- Audit: view the latest 100 field/note changes. Exact captured fields show provenance, evidence message ID and excerpt. Staff corrections can be locked (default) against future model updates.
+- Configure workflow: add custom fields, edit descriptions, required/optional status, order and enabled status. Disabled fields retain records but are excluded from future prompt field definitions and readiness.
+- Enquiry stage: new → collecting requirements → ready for team review, or human handover/closed. Readiness is derived from the configured required fields, lead status and contact takeover mode; it never books appointments or closes a sale.
+
+For each ordinary customer message, the LLM receives the same contact's bounded recent history, relevant older matches, persistent fields, cumulative summary, explicit shared notes and missing-field instructions, alongside approved company knowledge. Customer details require exact substring evidence in up to 500 earlier inbound messages; this is not semantic verification, and staff should verify facts. Older failed-message retries cannot overwrite newer verified values or a newer summary. Old CRM lead details are imported lazily and marked legacy. Contacts use their channel + external identifier; separate QR/Cloud/Sandbox identities are not automatically merged. Telegram personal memory remains separate.
+
+Reports include required/collected field counts, memory stage, custom data and persistent summary in CSV/JSON. Full history remains locally stored in SQLite. The LLM provider receives bounded context, not unlimited historical data. Choose a trusted provider and appropriate data retention/consent practices.
+
+No production account was messaged during tests; 35 automated checks passed with a synthetic LLM. Real user-provider/QR and browser UI verification still need local testing.
+
+---
+
 # NX Agent Hub v1.2 — LLM-first conversation intelligence
 
 **Upgrade from v1.1:** Stop the running launcher, then run `git pull --ff-only`, `upgrade.cmd`, and `start-hub.cmd`. Your database, .env, catalogue and QR session remain in place. Keep live delivery paused while verifying the provider.
