@@ -14,6 +14,13 @@ export function createApp(env=process.env,fetcher=fetch){
  const live=env.LIVE_SEND==='true',telegramUsers=new Set((env.TELEGRAM_ALLOWED_USERS||'').split(',').map(x=>x.trim()).filter(Boolean));
  const qrLive=()=>env.QR_ENABLED==='true'&&s.setting('qrLive',live?'true':'false')==='true';
  let qrHeartbeat=0,qrStatus='offline';
+ s.db.exec("CREATE TABLE IF NOT EXISTS wa_delivery_events(provider_id TEXT PRIMARY KEY,status TEXT NOT NULL,ts INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS message_provider_id ON messages(provider_id)");
+ const applyStatus=(id,status,ts)=>{
+  if(typeof id!=='string'||id.length>300||!['sent','delivered','read','failed'].includes(status)||!Number.isFinite(ts)||ts<=0)return;
+  s.run("INSERT INTO wa_delivery_events VALUES(?,?,?) ON CONFLICT(provider_id) DO UPDATE SET status=excluded.status,ts=excluded.ts WHERE CASE excluded.status WHEN 'read' THEN 4 WHEN 'delivered' THEN 3 WHEN 'failed' THEN 2 ELSE 1 END > CASE wa_delivery_events.status WHEN 'read' THEN 4 WHEN 'delivered' THEN 3 WHEN 'failed' THEN 2 ELSE 1 END OR (excluded.status=wa_delivery_events.status AND excluded.ts>wa_delivery_events.ts)",id,status,ts);
+  const e=s.get('SELECT * FROM wa_delivery_events WHERE provider_id=?',id);
+  s.run("UPDATE messages SET delivery_status=?,delivery_updated=? WHERE provider_id=? AND direction='out'",e.status,e.ts,id);
+ };
  const pending=()=>s.all("SELECT m.*,c.channel,c.external,c.mode FROM messages m JOIN contacts c ON c.id=m.contact WHERE m.state='pending' AND m.direction='out' ORDER BY m.rowid LIMIT 50");
  const delivery=async(m)=>{
   if(m.channel==='sandbox'||!(m.channel==='qr'?qrLive():live)){s.run("UPDATE messages SET state='simulated' WHERE id=? AND state='pending'",m.id);return;}
@@ -36,10 +43,18 @@ export function createApp(env=process.env,fetcher=fetch){
    }else throw Error('Unknown channel');
    const r=await fetcher(url,{method:'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(15000),redirect:'error'});
    if(!r.ok)throw Error('Delivery failed');
-   s.run("UPDATE messages SET state='sent' WHERE id=?",m.id);s.log('reply.sent',m.channel);
+   if(m.channel==='wa'){
+    const payload=await r.json();const providerId=payload.messages?.[0]?.id;
+    if(typeof providerId!=='string'||!providerId)throw Error('Missing provider message ID');
+    s.run("UPDATE messages SET state='sent',provider_id=?,delivery_status='accepted' WHERE id=?",providerId,m.id);
+    const e=s.get('SELECT * FROM wa_delivery_events WHERE provider_id=?',providerId);if(e)applyStatus(providerId,e.status,e.ts);
+   }else s.run("UPDATE messages SET state='sent' WHERE id=?",m.id);
+   s.log('reply.sent',m.channel);
   }catch{s.run("UPDATE messages SET state='delivery_unknown' WHERE id=?",m.id);s.log('delivery.error',m.channel+' — check provider before retry');}
  };
  const active=new Map();
+ async function deliverPending(){const groups=new Map();for(const row of pending()){if(!groups.has(row.contact))groups.set(row.contact,[]);groups.get(row.contact).push(row)}const lists=[...groups.values()];for(let i=0;i<lists.length;i+=4)await Promise.all(lists.slice(i,i+4).map(async rows=>{for(const row of rows)await delivery(row)}));}
+
  let delivering=false;
  async function drain({force=true}={}){
   const cfg=routing(s),jobs=[];
@@ -54,9 +69,9 @@ export function createApp(env=process.env,fetcher=fetch){
    const job=processMessage(s,id,env,fetcher,{batchIds:batch.map(x=>x.id)}).catch(()=>{for(const row of batch)s.run("UPDATE messages SET state='ai_failed' WHERE id=? AND state='processing'",row.id);s.log('queue.error','Processing failed; no reply sent');}).finally(()=>active.delete(group.contact));
    active.set(group.contact,job);jobs.push(job);
   }
-  if(!delivering){delivering=true;try{for(const row of pending())await delivery(row);}finally{delivering=false}}
+  if(!delivering){delivering=true;try{await deliverPending();}finally{delivering=false}}
   await Promise.allSettled(jobs);
-  if(!delivering){delivering=true;try{for(const row of pending())await delivery(row);}finally{delivering=false}}
+  if(!delivering){delivering=true;try{await deliverPending();}finally{delivering=false}}
  }
  // Interrupted jobs are flagged for review rather than blindly re-sending.
  s.run("UPDATE messages SET state='interrupted' WHERE state='processing'");
@@ -72,6 +87,7 @@ export function createApp(env=process.env,fetcher=fetch){
   if(q.body.object!=='whatsapp_business_account')return r.sendStatus(400);
   for(const entry of q.body.entry||[])for(const change of entry.changes||[]){
    const v=change.value;if(!env.WA_PHONE_ID||String(v?.metadata?.phone_number_id)!==env.WA_PHONE_ID)continue;
+   for(const st of v.statuses||[])applyStatus(st.id,st.status,Number(st.timestamp)*1000);
    for(const m of v.messages||[]){
     if(!/^\d{6,20}$/.test(m.from)||!m.id)continue;
     const ts=Number(m.timestamp)*1000; const created=Number.isFinite(ts)&&ts>0&&ts<=Date.now()?new Date(ts).toISOString():now();
@@ -87,6 +103,14 @@ export function createApp(env=process.env,fetcher=fetch){
   r.sendStatus(200);
  });
  app.use('/api',auth);
+ app.get('/api/performance',(_q,r)=>{
+  const stats=values=>{const n=values.filter(x=>Number.isFinite(x)&&x>=0).sort((a,b)=>a-b);return {count:n.length,p50:n.length?n[Math.ceil(n.length*.5)-1]:null,p95:n.length?n[Math.ceil(n.length*.95)-1]:null};};
+  const model=s.all("SELECT latency_ms FROM ai_runs WHERE status='success' AND latency_ms IS NOT NULL ORDER BY rowid DESC LIMIT 500").map(x=>x.latency_ms);
+  const generated=s.all("SELECT m.created, i.received_ms FROM messages m JOIN messages i ON i.id=m.reply_to WHERE m.direction='out' AND i.received_ms>0 AND m.origin IN ('llm','skill','rule','llm_unstructured') AND m.state NOT IN ('superseded','rejected') ORDER BY m.rowid DESC LIMIT 500").map(x=>Date.parse(x.created)-x.received_ms);
+  const local=s.get("SELECT COUNT(*) n FROM ai_runs WHERE status='rule'").n;
+  const queue=s.all("SELECT state,COUNT(*) n FROM messages WHERE direction='in' AND state IN ('queued','processing','retry_wait','ai_failed') GROUP BY state");
+  r.json({model:stats(model),generated:stats(generated),local,queue,active:active.size});
+ });
  app.get('/api/skills',(_q,r)=>r.json({skills:skills(s),routing:routing(s)}));
  app.put('/api/skills/:id',(q,r)=>{try{saveSkill(s,q.params.id,q.body);r.json({ok:true});}catch(e){r.status(400).json({error:e.message});}});
  app.post('/api/skills',(q,r)=>{try{const id=randomUUID();saveSkill(s,id,q.body);r.json({id});}catch(e){r.status(400).json({error:e.message});}});
@@ -101,10 +125,30 @@ export function createApp(env=process.env,fetcher=fetch){
   try{const result=await completeDetailed(provider(s,env),[{role:'user',content:'Reply with OK.'}],fetcher);const summary={ok:true,model:result.model,latency:result.latency,at:now()};s.set('providerLastTest',JSON.stringify(summary));s.log('llm.test','Success · '+result.latency+' ms');r.json(result);}
   catch(e){const err=providerError(e);s.set('providerLastTest',JSON.stringify({ok:false,error:err.message,at:now()}));s.log('llm.test_failed',err.message);r.status(502).json({error:err.message,code:err.code});}
  });
+ let benchmarking=false;
+ app.post('/api/provider/benchmark',async(_q,r)=>{
+  if(benchmarking)return r.status(409).json({error:'Benchmark already running'});
+  benchmarking=true;
+  try{
+   const p=provider(s,env),cfg=routing(s),models=[...new Set([p.model,...cfg.models])].filter(Boolean).slice(0,3);
+   if(!models.length)return r.status(400).json({error:'Configure a model first'});
+   const results=await Promise.all(models.map(async model=>{
+    const start=Date.now();
+    try{
+     const response=await completeDetailed({...p,model},[{role:'system',content:'You are a disclosed AI assistant for a fire safety company. Approved facts: quotations require staff review; no price or availability is guaranteed. Reply in compact JSON with action, reply, intent, lead, details, summary, next_action. Use only explicitly provided facts and ask one missing detail.'},{role:'user',content:'Hello. I need a quotation for 10 fire extinguishers for our office in Powai. Can your team contact me?'}],fetcher,{timeout:Math.min(cfg.budget,cfg.timeout)*1000,maxTokens:cfg.output});
+     const parsed=JSON.parse(response.answer.replace(/^\s*```(?:json)?\s*/i,'').replace(/\s*```\s*$/,''));
+     const valid=typeof parsed.reply==='string'&&parsed.reply.trim()&&typeof parsed.intent==='string'&&typeof parsed.details==='object';
+     return {model,actualModel:response.model,ok:!!valid,latency:response.latency,inputTokens:response.inputTokens,outputTokens:response.outputTokens,error:valid?'':'Response did not meet benchmark JSON shape'};
+    }catch(e){return {model,ok:false,latency:Date.now()-start,error:e instanceof SyntaxError?'Invalid JSON':providerError(e).message};}
+   }));
+   s.log('llm.benchmark',results.length+' synthetic model checks');r.json({results});
+  }finally{benchmarking=false;}
+ });
  app.get('/api/provider/models',async(_q,r)=>{try{r.json({models:await listModels(provider(s,env),fetcher)});}catch(e){const err=providerError(e);r.status(502).json({error:err.message,code:err.code});}});
  app.post('/api/retry/:id',(q,r)=>{
   const m=s.get("SELECT m.*,c.mode FROM messages m JOIN contacts c ON c.id=m.contact WHERE m.id=? AND direction='in' AND state IN ('ai_failed','interrupted')",q.params.id);
   if(!m)return r.status(409).json({error:'Only failed or interrupted inbound messages can be retried'});
+  if(routing(s).engine==='hybrid'&&s.get("SELECT id FROM messages WHERE contact=? AND direction='in' AND rowid>(SELECT MAX(rowid) FROM messages WHERE contact=? AND (id=? OR (batch_id<>'' AND batch_id=?))) LIMIT 1",m.contact,m.contact,m.id,m.batch_id))return r.status(409).json({error:'A newer customer message exists. Continue the current conversation instead.'});
   if(m.mode==='human')return r.status(409).json({error:'Resume AI before retrying this conversation'});
   if(m.batch_id)s.run("UPDATE messages SET state='retry_queued',retry_at=0 WHERE contact=? AND batch_id=? AND state IN ('ai_failed','interrupted')",m.contact,m.batch_id);else s.run("UPDATE messages SET state='retry_queued',retry_at=0 WHERE id=?",m.id);s.log('llm.retry','Retry queued as review draft');r.json({ok:true});
  });
@@ -137,7 +181,7 @@ export function createApp(env=process.env,fetcher=fetch){
   s.set('qrLive',q.body.enabled?'true':'false');s.log('qr.live',q.body.enabled?'enabled':'disabled');r.json({ok:true});
  });
  app.put('/api/mode',(q,r)=>{if(!['review','auto'].includes(q.body.mode))return r.sendStatus(400);s.set('replyMode',q.body.mode);s.log('reply.mode',q.body.mode);r.json({ok:true});});
- app.post('/api/sandbox',async(q,r)=>{if(typeof q.body.body!=='string'||!q.body.body.trim())return r.sendStatus(400);const external=String(q.body.external||'test-customer').slice(0,100);const id=intake(s,{channel:'sandbox',external,id:randomUUID(),name:'Test customer',body:q.body.body});await drain();r.json({id,contact:'sandbox:'+external});});
+ app.post('/api/sandbox',async(q,r)=>{if(typeof q.body.body!=='string'||!q.body.body.trim())return r.sendStatus(400);const external=String(q.body.external||'test-customer').slice(0,100);const id=intake(s,{channel:'sandbox',external,id:randomUUID(),name:'Test customer',body:q.body.body});if(q.body.async!==true)await drain();r.status(q.body.async===true?202:200).json({id,contact:'sandbox:'+external});});
  app.put('/api/contacts/:id',(q,r)=>{if(!['human','auto'].includes(q.body.mode))return r.sendStatus(400);if(!s.run('UPDATE contacts SET mode=? WHERE id=?',q.body.mode,q.params.id).changes)return r.sendStatus(404);if(q.body.mode==='human')s.run("UPDATE messages SET state='review' WHERE contact=? AND state='pending'",q.params.id);s.log('contact.mode',q.body.mode);r.json({ok:true});});
  app.post('/api/reply/:id',(q,r)=>{
   const c=s.get('SELECT * FROM contacts WHERE id=?',q.params.id);if(!c)return r.sendStatus(404);

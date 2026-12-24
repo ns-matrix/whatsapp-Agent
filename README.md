@@ -1,3 +1,13 @@
+# NX Agent Hub v1.5 — hybrid low-latency customer automation
+
+Stop the launcher, `git pull --ff-only`, `upgrade.cmd`, `start-hub.cmd`. Existing environment, DB and QR session remain unchanged. The new default reply engine is **Fast hybrid**. Configure in Skills → Model routing. Existing saved model/debounce/timeout/retry settings are retained, but the hybrid generation budget caps waiting (18 seconds by default). Set LLM-first to restore previous behavior.
+
+- Local rules for simple greeting, acknowledgement, straightforward product/service enquiry, explicit labelled customer name/site fields and safety/handover. No model call for these routes. More complex questions use a bounded LLM prompt and output limit. Failed model requests remain silent.
+- Staggered backup (1.8s delay) or parallel model race (same provider key/URL); choose explicit model IDs and benchmark saved models before enabling. Model benchmark uses synthetic data only, may consume API credits.
+- Playground queues asynchronously; rapid input joins one turn. Cloud API persists accepted message ID and signed delivery/read/failure callbacks; QR adapter remains a POC. Live send is not enabled by this upgrade.
+- New latency metrics: successful model p50/p95, inbound-to-generated p95 and local workflow counts. See [architecture and research](ARCHITECTURE-v1.5.md) for sources, detailed design and targets.
+- Live provider latency, browser appearance and actual Cloud API account still require verification; all tests use fixtures and no actual customer messages.
+
 # NX Agent Hub v1.4 — Reliable conversational agent
 
 **Windows update:** stop the running launcher, run `git pull --ff-only`, `upgrade.cmd`, then `start-hub.cmd`. Preserve your existing .env, SQLite database and QR session. Keep live delivery paused while testing.

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createApp} from '../server/app.mjs';
+import {createApp as createNativeApp} from '../server/app.mjs';
+const createApp=(...args)=>{const result=createNativeApp(...args);result.s.set('engineMode','llm');return result};
 import {completeDetailed} from '../server/core.mjs';
 test('LLM-first pipeline, visible failures, safe retries, report and per-message trace',async t=>{
  const env={ADMIN_TOKEN:'fixture-admin-token-only',DB_PATH:':memory:',LLM_BASE_URL:'http://mock.invalid/v1/chat/completions',LLM_MODEL:'test-model',LLM_API_KEY:'fixture-key-only',QR_ENABLED:'true',LIVE_SEND:'false'};

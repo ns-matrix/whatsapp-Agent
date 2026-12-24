@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createApp} from '../server/app.mjs';
+import {createApp as createNativeApp} from '../server/app.mjs';
+const createApp=(...args)=>{const result=createNativeApp(...args);result.s.set('engineMode','llm');return result};
 import {intake} from '../server/core.mjs';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';

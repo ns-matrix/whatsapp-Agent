@@ -1,3 +1,11 @@
+# NX Agent Hub v1.5 verification
+- TypeScript/Vite production build: PASS.
+- Functional suite: 49 checks passed (41 previous and 8 new).
+- Hybrid quote and field capture, combined quote/handover, output cap, expired turn silence, staggered backup, async playground and signed Cloud API receipt reconciliation: PASS.
+- Prior LLM-first behavior preserved and tested via explicit legacy configuration where required.
+- No live provider requests or real customer messages; simulated Graph API and LLM only.
+- Actual provider benchmark remains a local step. Browser smoke attempted; Chromium executable missing, so visual verification remains unverified.
+
 # NX Agent Hub v1.4 verification
 
 - TypeScript and Vite production build: PASS.
