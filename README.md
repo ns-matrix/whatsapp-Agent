@@ -1,3 +1,14 @@
+# NX Agent Hub v1.6 — final-answer gate and conversation lab
+
+Stop Hub and QR workers, back up the existing SQLite database, then `git pull --ff-only`, `upgrade.cmd`, and `start-hub.cmd`. Existing configuration, model selection and sessions are retained. Keep external delivery disabled during evaluation.
+
+- **Strict business response gate:** one complete final JSON object, exact action/intent enum, clean customer reply, no visible reasoning, no truncation. All model candidates must pass, including single-model mode. Invalid output never enters the inbox as an auto reply or review draft. Logs are sanitized; provider errors remain visible. Existing obsolete unstructured output is redacted from stored history and pending/review items are blocked on startup. Previously delivered messages cannot be recalled. Historical CRM values are not automatically deleted; verify questionable location evidence.
+- **FreeLLMAPI:** retain `auto` model and saved URL/key. Skills → Structured response request defaults to automatic JSON mode for `auto` and `auto:...`. If an older gateway rejects response_format, choose Prompt only. Server validation remains mandatory. Provider can still return invalid/truncated content, which is intentionally blocked. Do not assume structured-mode support in every upstream provider.
+- **Contextual workflow:** short names and localities after the matching actual question can fill the corresponding field. Ambiguous questions are not captured as names. Actual prior question is included in the bounded model context. Existing 18s turn budget is respected; no 65% artificial timeout allocation or sub-six-second retry.
+- **Conversation Lab:** create new isolated sessions, choose an existing business conversation, preview up to 100 original inbound messages and replay individually after editing. No automatic original transcript transmission, no real WhatsApp sends, no mutation of the original contact. Evaluate simulated replies as Pass / Needs improvement / Fail, enter expected responses and notes, export evaluations. This is an evaluation dataset, not automatic fine-tuning.
+- **Quality analytics:** filter by channel and time, see valid/local/failed/blocked attempts, served model median and p95, human lab evaluations and recent diagnostics. Counts are attempts, not unique customer turns.
+- See [root cause analysis](ANALYSIS-v1.6.md) and [test results](TEST-RESULTS.md).
+
 # NX Agent Hub v1.5 — hybrid low-latency customer automation
 
 Stop the launcher, `git pull --ff-only`, `upgrade.cmd`, `start-hub.cmd`. Existing environment, DB and QR session remain unchanged. The new default reply engine is **Fast hybrid**. Configure in Skills → Model routing. Existing saved model/debounce/timeout/retry settings are retained, but the hybrid generation budget caps waiting (18 seconds by default). Set LLM-first to restore previous behavior.

@@ -21,7 +21,7 @@ test('catalogue, service extraction, live QR switch, LID and structured lead cap
  let llmCalls=[];
  const fake=async(url,opts)=>{
   if(url==='https://karmafireprotection.com/')return new Response('<main><div><h3>Fire Hydrant System</h3><p>Fixture describes inspection and servicing of a fire hydrant network.</p></div><div><h3>Maintenance &amp; Inspection</h3><p>Fixture describes annual maintenance visits and service scheduling.</p></div></main><main><div><h3>Fire Hydrant System</h3><p>Fixture describes duplicate mobile service card.</p></div></main>',{headers:{'content-type':'text/html'}});
-  if(url==='http://mock.local/v1/chat/completions'){llmCalls.push(JSON.parse(opts.body));return Response.json({choices:[{message:{content:JSON.stringify({reply:'Absolutely, we can record your maintenance enquiry. Could you share your preferred visit time?',lead:true,handover:false,details:{customerName:'Asha',siteLocation:'Andheri',company:'Invented Company',service:'AMC',requirement:'maintenance'}})}}]});}
+  if(url==='http://mock.local/v1/chat/completions'){llmCalls.push(JSON.parse(opts.body));return Response.json({choices:[{message:{content:JSON.stringify({action:'reply',intent:'maintenance',reply:'Absolutely, we can record your maintenance enquiry. Could you share your preferred visit time?',lead:true,handover:false,details:{customerName:'Asha',siteLocation:'Andheri',company:'Invented Company',service:'AMC',requirement:'maintenance'}})}}]});}
   throw Error('Unexpected external request');
  };
  const {app,s,drain}=createApp(env,fake),server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));

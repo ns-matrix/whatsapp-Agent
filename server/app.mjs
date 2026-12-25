@@ -1,14 +1,26 @@
+import {initLab,createSession,listSessions,session,reviewSession,quality} from './lab.mjs';
 import {skills,saveSkill,routing,saveRouting} from './skills.mjs';
 import {getFields,saveField,staffValue,noteSave,noteDelete,profile} from './memory.mjs';
 import express from 'express';
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { openStore, provider, validProvider, completeDetailed, listModels, providerError, intake, processMessage, safeEqual, signature, now } from './core.mjs';
+import { openStore, provider, validProvider, completeDetailed, listModels, providerError, parseBusiness, internalText, businessIntents, intake, processMessage, safeEqual, signature, now } from './core.mjs';
 import { syncWebsite,saveManual } from './knowledge.mjs';
 export function createApp(env=process.env,fetcher=fetch){
  if(!env.ADMIN_TOKEN||env.ADMIN_TOKEN.length<16)throw Error('ADMIN_TOKEN must contain at least 16 characters.');
  const s=openStore(env.DB_PATH||'data/hub.sqlite',env.CONFIG_SECRET||env.ADMIN_TOKEN);
+ initLab(s);
+ // One-way cleanup: old raw unstructured outputs must never be reviewed, replayed or delivered.
+ const oldOutputs=s.all("SELECT m.id,m.body,m.state,m.origin,r.intent FROM messages m LEFT JOIN ai_runs r ON r.message_id=m.reply_to AND r.status='success' WHERE m.direction='out' AND m.origin IN ('llm','llm_unstructured')");
+ let quarantined=0;
+ for(const row of oldOutputs)if(row.origin==='llm_unstructured'||internalText(row.body)||(row.intent&&row.intent!=='personal_task'&&!businessIntents.has(row.intent))){
+  const result=s.run("UPDATE messages SET body='[Blocked legacy model output — not a verified customer reply]',origin='blocked_output',state=CASE WHEN state IN ('sent','delivery_unknown','sending') THEN state ELSE 'blocked_output' END WHERE id=? AND origin<>'blocked_output'",row.id);quarantined+=result.changes;
+ }
+ for(const r of s.all("SELECT id,status,intent,summary,next_action FROM ai_runs WHERE status IN ('unstructured','success')")){
+  if(r.status==='unstructured'||(r.intent!=='personal_task'&&!businessIntents.has(r.intent))||internalText(r.summary)||internalText(r.next_action))s.run("UPDATE ai_runs SET status='blocked',intent='unclassified',summary='',next_action='',error='Blocked legacy invalid final response' WHERE id=?",r.id);
+ }
+ if(quarantined)s.log('output.quarantine',quarantined+' legacy outputs redacted; sent messages cannot be recalled');
  const app=express();app.disable('x-powered-by');app.use(express.json({limit:'1mb',verify:(req,_res,buf)=>req.raw=buf}));
  app.use((_req,res,next)=>{res.set('X-Content-Type-Options','nosniff');res.set('Referrer-Policy','no-referrer');res.set('Cache-Control','no-store');next()});
  const live=env.LIVE_SEND==='true',telegramUsers=new Set((env.TELEGRAM_ALLOWED_USERS||'').split(',').map(x=>x.trim()).filter(Boolean));
@@ -103,6 +115,11 @@ export function createApp(env=process.env,fetcher=fetch){
   r.sendStatus(200);
  });
  app.use('/api',auth);
+ app.get('/api/lab',(_q,r)=>r.json({sessions:listSessions(s)}));
+ app.post('/api/lab',(q,r)=>{try{r.status(201).json(createSession(s,q.body))}catch(e){r.status(400).json({error:e.message})}});
+ app.get('/api/lab/:id',(q,r)=>{try{r.json(session(s,q.params.id))}catch(e){r.status(404).json({error:e.message})}});
+ app.post('/api/lab/:id/review',(q,r)=>{try{r.json(reviewSession(s,q.params.id,q.body))}catch(e){r.status(400).json({error:e.message})}});
+ app.get('/api/quality',(q,r)=>r.json(quality(s,String(q.query.scope||'all'),Number(q.query.days)||7)));
  app.get('/api/performance',(_q,r)=>{
   const stats=values=>{const n=values.filter(x=>Number.isFinite(x)&&x>=0).sort((a,b)=>a-b);return {count:n.length,p50:n.length?n[Math.ceil(n.length*.5)-1]:null,p95:n.length?n[Math.ceil(n.length*.95)-1]:null};};
   const model=s.all("SELECT latency_ms FROM ai_runs WHERE status='success' AND latency_ms IS NOT NULL ORDER BY rowid DESC LIMIT 500").map(x=>x.latency_ms);
@@ -116,13 +133,13 @@ export function createApp(env=process.env,fetcher=fetch){
  app.post('/api/skills',(q,r)=>{try{const id=randomUUID();saveSkill(s,id,q.body);r.json({id});}catch(e){r.status(400).json({error:e.message});}});
  app.put('/api/routing',(q,r)=>{try{saveRouting(s,q.body);r.json({ok:true});}catch(e){r.status(400).json({error:e.message});}});
  app.get('/api/state',(_q,r)=>{
-  const p=provider(s,env);r.json({live:live||qrLive(),qrLive:qrLive(),qrStatus:Date.now()-qrHeartbeat<18000?qrStatus:'offline',knowledgeLastSync:s.setting('knowledgeLastSync'),replyMode:s.setting('replyMode','review'),provider:{baseURL:p.baseURL,model:p.model,hasKey:!!p.apiKey,configError:p.configError,lastTest:s.setting('providerLastTest','')},aiRuns:s.all('SELECT * FROM ai_runs ORDER BY rowid DESC LIMIT 1500'),aiStats:s.get("SELECT COUNT(*) total,SUM(CASE WHEN status IN ('success','unstructured') THEN 1 ELSE 0 END) success,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) failed,SUM(CASE WHEN status='skipped' THEN 1 ELSE 0 END) skipped,ROUND(AVG(CASE WHEN status IN ('success','unstructured') THEN latency_ms END)) avgLatency FROM ai_runs"),channels:{wa:!!(env.WA_TOKEN&&env.WA_PHONE_ID&&env.WA_APP_SECRET&&env.WA_VERIFY_TOKEN&&env.WA_GRAPH_VERSION),telegram:!!(env.TELEGRAM_TOKEN&&env.TELEGRAM_WEBHOOK_SECRET&&telegramUsers.size),qr:env.QR_ENABLED==='true'},contacts:s.all('SELECT * FROM contacts ORDER BY updated DESC LIMIT 200'),messages:s.all('SELECT * FROM messages ORDER BY rowid DESC LIMIT 1000').reverse(),leads:s.all('SELECT l.*,c.name,c.external,c.channel FROM leads l JOIN contacts c ON c.id=l.contact ORDER BY l.updated DESC LIMIT 200'),knowledge:s.all('SELECT * FROM knowledge ORDER BY url LIMIT 500'),logs:s.all('SELECT * FROM logs ORDER BY id DESC LIMIT 100')});
+  const p=provider(s,env);r.json({live:live||qrLive(),qrLive:qrLive(),qrStatus:Date.now()-qrHeartbeat<18000?qrStatus:'offline',knowledgeLastSync:s.setting('knowledgeLastSync'),replyMode:s.setting('replyMode','review'),provider:{baseURL:p.baseURL,model:p.model,hasKey:!!p.apiKey,configError:p.configError,lastTest:s.setting('providerLastTest','')},aiRuns:s.all('SELECT * FROM ai_runs ORDER BY rowid DESC LIMIT 1500'),aiStats:s.get("SELECT COUNT(*) total,SUM(CASE WHEN status='success' THEN 1 ELSE 0 END) success,SUM(CASE WHEN status IN ('failed','blocked') THEN 1 ELSE 0 END) failed,SUM(CASE WHEN status='skipped' THEN 1 ELSE 0 END) skipped,ROUND(AVG(CASE WHEN status='success' THEN latency_ms END)) avgLatency FROM ai_runs"),channels:{wa:!!(env.WA_TOKEN&&env.WA_PHONE_ID&&env.WA_APP_SECRET&&env.WA_VERIFY_TOKEN&&env.WA_GRAPH_VERSION),telegram:!!(env.TELEGRAM_TOKEN&&env.TELEGRAM_WEBHOOK_SECRET&&telegramUsers.size),qr:env.QR_ENABLED==='true'},contacts:s.all('SELECT * FROM contacts ORDER BY updated DESC LIMIT 200'),messages:s.all('SELECT * FROM messages ORDER BY rowid DESC LIMIT 1000').reverse(),leads:s.all('SELECT l.*,c.name,c.external,c.channel FROM leads l JOIN contacts c ON c.id=l.contact ORDER BY l.updated DESC LIMIT 200'),knowledge:s.all('SELECT * FROM knowledge ORDER BY url LIMIT 500'),logs:s.all('SELECT * FROM logs ORDER BY id DESC LIMIT 100')});
  });
  app.put('/api/provider',(q,r)=>{
   try{const url=validProvider(q.body.baseURL,q.body.model);s.set('baseURL',url);s.set('model',q.body.model);if(q.body.apiKey!==undefined)s.set('apiKey',s.seal(String(q.body.apiKey)));s.set('providerLastTest','');s.log('provider.updated');r.json({ok:true});}catch(e){r.status(400).json({error:e.message});}
  });
  app.post('/api/provider/test',async(_q,r)=>{
-  try{const result=await completeDetailed(provider(s,env),[{role:'user',content:'Reply with OK.'}],fetcher);const summary={ok:true,model:result.model,latency:result.latency,at:now()};s.set('providerLastTest',JSON.stringify(summary));s.log('llm.test','Success · '+result.latency+' ms');r.json(result);}
+  try{const result=await completeDetailed(provider(s,env),[{role:'user',content:'Reply with OK.'}],fetcher);const summary={ok:true,model:result.model,latency:result.latency,at:now()};s.set('providerLastTest',JSON.stringify(summary));s.log('llm.test','Success · '+result.latency+' ms');r.json({...result,answer:'Provider connection verified'});}
   catch(e){const err=providerError(e);s.set('providerLastTest',JSON.stringify({ok:false,error:err.message,at:now()}));s.log('llm.test_failed',err.message);r.status(502).json({error:err.message,code:err.code});}
  });
  let benchmarking=false;
@@ -135,9 +152,9 @@ export function createApp(env=process.env,fetcher=fetch){
    const results=await Promise.all(models.map(async model=>{
     const start=Date.now();
     try{
-     const response=await completeDetailed({...p,model},[{role:'system',content:'You are a disclosed AI assistant for a fire safety company. Approved facts: quotations require staff review; no price or availability is guaranteed. Reply in compact JSON with action, reply, intent, lead, details, summary, next_action. Use only explicitly provided facts and ask one missing detail.'},{role:'user',content:'Hello. I need a quotation for 10 fire extinguishers for our office in Powai. Can your team contact me?'}],fetcher,{timeout:Math.min(cfg.budget,cfg.timeout)*1000,maxTokens:cfg.output});
-     const parsed=JSON.parse(response.answer.replace(/^\s*```(?:json)?\s*/i,'').replace(/\s*```\s*$/,''));
-     const valid=typeof parsed.reply==='string'&&parsed.reply.trim()&&typeof parsed.intent==='string'&&typeof parsed.details==='object';
+     const response=await completeDetailed({...p,model},[{role:'system',content:'You are a disclosed AI assistant for a fire safety company. Approved facts: quotations require staff review; no price or availability is guaranteed. Reply in compact JSON with action, reply, intent, lead, details, summary, next_action. Use only explicitly provided facts and ask one missing detail.'},{role:'user',content:'Hello. I need a quotation for 10 fire extinguishers for our office in Powai. Can your team contact me?'}],fetcher,{timeout:Math.min(cfg.budget,cfg.timeout)*1000,maxTokens:cfg.output,jsonMode:cfg.jsonMode==='on'||(cfg.jsonMode==='auto'&&/^auto(?::|$)/i.test(model))});
+     const parsed=parseBusiness(response.answer);
+     const valid=parsed.structured;
      return {model,actualModel:response.model,ok:!!valid,latency:response.latency,inputTokens:response.inputTokens,outputTokens:response.outputTokens,error:valid?'':'Response did not meet benchmark JSON shape'};
     }catch(e){return {model,ok:false,latency:Date.now()-start,error:e instanceof SyntaxError?'Invalid JSON':providerError(e).message};}
    }));
@@ -168,8 +185,8 @@ export function createApp(env=process.env,fetcher=fetch){
    (SELECT COUNT(*) FROM messages WHERE contact=c.id AND direction='out') outgoing,
    (SELECT COUNT(*) FROM messages WHERE contact=c.id AND direction='out' AND state='sent') sent,
    (SELECT COUNT(*) FROM messages WHERE contact=c.id AND state='ai_failed') unresolved,
-   (SELECT COUNT(*) FROM ai_runs WHERE contact=c.id AND status IN ('success','unstructured')) llm_success,
-   (SELECT COUNT(*) FROM ai_runs WHERE contact=c.id AND status='failed') llm_failed
+   (SELECT COUNT(*) FROM ai_runs WHERE contact=c.id AND status='success') llm_success,
+   (SELECT COUNT(*) FROM ai_runs WHERE contact=c.id AND status IN ('failed','blocked')) llm_failed
    FROM contacts c LEFT JOIN leads l ON c.id=l.contact WHERE c.channel<>'telegram' ORDER BY c.updated DESC LIMIT 1000`).map(c=>({...c,latest:s.get("SELECT status,model,intent,language,summary,next_action,error,created FROM ai_runs WHERE contact=? ORDER BY rowid DESC LIMIT 1",c.id)||null,latestAnalysis:s.get("SELECT intent,language,summary,next_action,created FROM ai_runs WHERE contact=? AND status='success' ORDER BY rowid DESC LIMIT 1",c.id)||null}));
   r.json({reports:reports.map(c=>{const p=profile(s,c.id,{includeHistory:false});return {...c,memoryStage:p.stage,completed:p.completed,required:p.required,memoryFields:p.fields.filter(f=>f.enabled&&f.memory?.value).map(f=>({key:f.key,label:f.label,value:f.memory.value,source:f.memory.source})),memorySummary:p.summary,memoryNextAction:p.nextAction}}),generated:now()});
  });
@@ -191,7 +208,7 @@ export function createApp(env=process.env,fetcher=fetch){
  app.post('/api/review/:id',(q,r)=>{
   if(!['approve','reject'].includes(q.body.action))return r.sendStatus(400);
   const m=s.get("SELECT * FROM messages WHERE id=? AND direction='out' AND state='review'",q.params.id);if(!m)return r.sendStatus(404);
-  const body=q.body.body??m.body;if(typeof body!=='string'||!body.trim()||body.length>3500)return r.sendStatus(400);
+  const body=q.body.body??m.body;if(typeof body!=='string'||!body.trim()||body.length>3500||internalText(body))return r.status(400).json({error:'Enter a clean customer-facing reply.'});
   s.run('UPDATE messages SET state=?,body=? WHERE id=?',q.body.action==='approve'?'pending':'rejected',body,m.id);s.log('reply.review',q.body.action);r.json({ok:true});
  });
  app.put('/api/leads/:id/details',(q,r)=>{

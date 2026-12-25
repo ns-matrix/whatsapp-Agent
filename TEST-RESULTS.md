@@ -1,3 +1,13 @@
+# NX Agent Hub v1.6 verification
+- TypeScript and Vite production build: PASS.
+- Functional suite: 56 checks passed (49 prior and 7 new regression tests).
+- Reasoning-only, truncated JSON, copied intent list, invalid ignore and embedded reasoning rejected.
+- Sandbox and QR invalid replies never generated; old unsafe drafts quarantined.
+- Contextual short customer name and site collection; clarification not mistaken for name.
+- FreeLLMAPI auto request retained, JSON mode requested; separate reasoning excluded; served model recorded.
+- Fresh lab replay, original conversation isolation, manual evaluation persistence and quality metrics.
+- All network provider and WhatsApp requests mocked; no message sent to a real customer. Browser visual verification remains unavailable because Chromium executable is absent.
+
 # NX Agent Hub v1.5 verification
 - TypeScript/Vite production build: PASS.
 - Functional suite: 49 checks passed (41 previous and 8 new).
