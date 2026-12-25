@@ -87,3 +87,32 @@ td,th{overflow-wrap:anywhere}
 @media(prefers-reduced-motion:reduce){button,.sidebar,.memory-progress-bar>div{transition:none}}
 
 .token-input{display:flex;position:relative;align-items:center;min-width:0}.token-input input{padding-right:46px;flex:1}.token-input .ghost{position:absolute;right:4px;width:34px;min-height:32px;padding:6px;margin:0}.login-card label{min-width:0}
+
+/* Customer operations workspace: compact tools, independently scrolling chat and data panes. */
+.search{flex-direction:row;align-items:center;min-width:0}
+.search>svg{flex:none;color:var(--muted)}
+.search input{margin:0;box-shadow:none}
+.contacts .search{min-height:42px}
+.inbox-content .page-heading{margin-bottom:18px}
+.inbox-content .inbox{height:calc(100dvh - 230px);min-height:480px;max-height:920px}
+.inbox-content .contacts,.inbox-content .customer-sidebar{max-height:none;min-height:0;height:100%}
+.inbox-content .chat{min-height:0;height:100%;overflow:hidden}
+.inbox-content .chat-messages{min-height:0;max-height:none;flex:1 1 0;overflow-y:auto;overscroll-behavior:contain}
+.inbox-content .chat-head,.inbox-content .composer{flex:0 0 auto}
+.turn-status{font-size:12px;color:#386754;background:#e9f5ee;padding:8px 14px;border-top:1px solid #dce8df;display:flex;align-items:center;gap:8px;flex:none}
+.status-dot{width:8px;height:8px;border-radius:50%;background:#2c8b5b}
+.turn-error{background:#fff3e6;color:#875320}
+.customer-sidebar .missing-value{color:#829086;font-weight:400}
+.customer-sidebar .captured-value{color:#1e583e}
+.customer-sidebar dt{margin-top:10px}
+.customer-sidebar .next-field{font-size:11px;color:#48745c;margin:5px 0}
+.memory-main .memory-content{padding:16px 20px}
+.memory-field textarea{min-height:52px}
+.memory-note-form textarea{resize:vertical}
+.lead-metrics{margin-bottom:18px}
+.table-wrap td select{min-width:104px}
+@media(min-width:1151px){.inbox-content .inbox.with-customer{grid-template-columns:minmax(195px,21%) minmax(0,1fr) minmax(235px,24%)}}
+@media(max-width:1150px){.inbox-content .inbox{height:auto;max-height:none}.inbox-content .chat{min-height:480px}.inbox-content .chat-messages{min-height:280px;max-height:480px}.inbox-content .customer-sidebar{max-height:360px;height:auto}.inbox-content .contacts{max-height:650px;height:auto}}
+@media(max-width:700px){.inbox-content .contacts{max-height:210px}.inbox-content .chat{min-height:390px}.inbox-content .chat-messages{min-height:240px;max-height:420px}.memory-main .memory-content{padding:12px}.lead-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.memory-warning{margin:12px 18px}

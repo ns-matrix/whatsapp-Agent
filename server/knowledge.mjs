@@ -21,7 +21,7 @@ async function pinnedFetch(url,opts){
  });
 }
 const clean=t=>String(t||'').replace(/\s+/g,' ').trim();
-const serviceTitles=/fire\s+(hydrant|alarm|sprinkler|suppression)|installation\s*&?\s*commissioning|maintenance\s*&?\s*inspection/i;
+const serviceTitles=/fire\s+(hydrant|alarm|sprinkler|suppression)|water\s+spray|installation\s*&?\s*commissioning|maintenance\s*&?\s*inspection/i;
 export function saveManual(s,input,id){
  const title=clean(input.title).slice(0,180),text=String(input.text||'').trim().slice(0,12000),kind=input.kind;
  if(!title||!text||!['service','product','faq','policy','company'].includes(kind))throw Error('Title, type and description are required.');
@@ -51,17 +51,22 @@ export async function syncWebsite(s,fetcher=fetch,requested=origin+'/'){
    const main=$('main').length?$('main').first():$('body');
    const entries=[],titles=new Set();
    main.find('h1,h2,h3,h4').each((_,h)=>{
-    const title=clean($(h).text()),description=clean($(h).parent().find('p').first().text());
+    const title=clean($(h).text()),description=clean($(h).nextUntil('h1,h2,h3,h4').filter('p').first().text()||$(h).parent().find('p').first().text());
     if(title&&description.length>40&&!titles.has(title.toLowerCase())){
-     titles.add(title.toLowerCase());const kind=serviceTitles.test(title)?'service':'website';
+     titles.add(title.toLowerCase());const kind=serviceTitles.test(title)?'service':/\b(?:extinguishers?|detectors?|hose reels?|fire safety equipment)\b/i.test(title)?'product':'website';
      entries.push({title,text:title+' — '+description,kind,keywords:title});if(kind==='service')services++;
     }
    });
-   const t=clean(main.text());if(t.length<50)continue;pages++;
+   const t=clean(main.text());if(t.length<50&&!contacts.length&&!addresses.length)continue;pages++;
    if(contacts.length)entries.push({title:'Company contact',text:'Public website contact: '+contacts.join(' | '),kind:'website',keywords:'contact phone email'});
    for(const address of addresses)entries.push({title:'Published contact address',text:address,kind:'company',keywords:'office address location contact'});
    // Preserve paragraphs if headings are absent; avoid duplicate desktop/mobile layouts.
    if(!entries.length)for(let i=0;i<t.length;i+=950){const piece=t.slice(i,i+1100);if(piece.length>=50)entries.push({title:'Website overview',text:piece,kind:'website',keywords:''});}
+   else{
+    // A heading card is not the whole page. Capture other substantive paragraphs too.
+    const seenText=new Set(entries.map(e=>clean(e.text)));
+    main.find('p,li').each((_,el)=>{if(entries.length>=60)return;const para=clean($(el).text());if(para.length<65||[...seenText].some(x=>x.includes(para)))return;seenText.add(para);entries.push({title:'Website detail',text:para.slice(0,1100),kind:'website',keywords:''});});
+   }
    const existing=s.all("SELECT id FROM knowledge WHERE url=? AND id NOT LIKE 'manual-%'",url),seen=new Set();
    for(const e of entries){const id=createHash('sha256').update(url+'\n'+e.text).digest('hex');seen.add(id);s.run('INSERT OR IGNORE INTO knowledge(id,url,text,updated,approved,title,kind,keywords) VALUES(?,?,?,?,0,?,?,?)',id,url,e.text,now(),e.title,e.kind,e.keywords);chunks++;}
    // Only replace old excerpts after a successful nonempty fetch; changed content requires review.

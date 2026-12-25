@@ -51,6 +51,9 @@ with tempfile.TemporaryDirectory() as temp:
             page.get_by_text("I can record your quotation request for 10 extinguishers",exact=False).wait_for()
             page.get_by_role("button",name="Leads",exact=True).click()
             page.get_by_text("I need a quotation for 10 extinguishers",exact=True).wait_for()
+            page.get_by_role("combobox",name="Lead channel").select_option("sandbox")
+            page.get_by_role("textbox",name="Search leads").fill("extinguishers")
+            page.get_by_text("I need a quotation for 10 extinguishers",exact=True).wait_for()
             # Synthetic long QR identity, without an adapter or external delivery.
             response=page.request.post(url+"/api/qr/inbound",
                 headers={"Authorization":"Bearer "+TOKEN},

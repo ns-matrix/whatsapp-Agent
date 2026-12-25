@@ -71,6 +71,8 @@ export function captureMemory(s,cid,messageId,candidate){
  const accepted={};const rows=s.all("SELECT id,body,rowid AS seq FROM messages WHERE contact=? AND direction='in' AND rowid<=(SELECT rowid FROM messages WHERE id=? AND contact=?) ORDER BY rowid DESC LIMIT 500",cid,messageId,cid);
  for(const f of getFields(s).filter(f=>f.enabled)){
   const value=trim(candidate[f.key]);if(value.length<2)continue;
+  // Location fragments, queries and greetings are not names even if a model labels them that way.
+  if(f.key==='customerName'&&(/^(?:from|at|in|site|location|where|what|why|how|hello|hi|need|want|please|yes|no)\b/i.test(value)||/[?\d]/.test(value)))continue;
   // Require an exact offered substring from this customer's inbound messages.
   const evidence=rows.find(r=>normal(r.body).includes(normal(value)));
   if(!evidence)continue;
@@ -109,6 +111,7 @@ export function profile(s,cid,{before=null,limit=60,includeHistory=true}={}){
  let stage=lead?.state==='closed'?'closed':c.mode==='human'?'human_handover':!lead?'new':missing.length?'collecting':'ready_for_review';
  const p=s.get('SELECT * FROM customer_profiles WHERE contact=?',cid);
  const location=byKey.get('siteLocation'),warnings=[];
+ const name=byKey.get('customerName');if(name?.value&&!name.locked&&/^(?:from|at|in|site|location|where|what|why|how)\b/i.test(name.value))warnings.push('The captured customer name resembles a location or question. Verify and correct it in Profile.');
  if(location?.value&&!location.locked&&(location.source==='legacy'||/\?/.test(location.evidence||'')))warnings.push('Site location is based on legacy or question-form evidence. Verify it with the customer before relying on it.');
  const result={warnings,contact:c,fields:defs.map(f=>({...f,memory:byKey.get(f.key)||null})),summary:p?.summary||'',language:p?.language||'',nextAction:p?.next_action||'',summaryMessageId:p?.message_id||'',stage,required:required.length,completed,missing:missing.map(f=>({key:f.key,label:f.label})),leadState:lead?.state||null,notes:s.all('SELECT * FROM profile_notes WHERE contact=? ORDER BY updated DESC LIMIT 100',cid),events:s.all('SELECT * FROM memory_events WHERE contact=? ORDER BY rowid DESC LIMIT 100',cid)};
  if(includeHistory){const b=Number.isInteger(before)&&before>0?before:Number.MAX_SAFE_INTEGER,l=Math.max(1,Math.min(100,Math.floor(Number(limit)||60)));const hist=s.all('SELECT rowid AS seq,* FROM messages WHERE contact=? AND rowid<? ORDER BY rowid DESC LIMIT ?',cid,b,l+1);result.hasMore=hist.length>l;result.history=hist.slice(0,l).reverse();result.before=result.history[0]?.seq||null;result.messageCount=s.get('SELECT COUNT(*) n FROM messages WHERE contact=?',cid).n;}

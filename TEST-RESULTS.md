@@ -1,3 +1,10 @@
+# NX Agent Hub v1.7 verification
+
+- Production build: PASS. Node functional suite: 63 passed, 0 failed (56 previous + 7 new).
+- Seven new synthetic tests cover approved company/service answers, booking intake, name/site disambiguation, combined contact and enquiry, auto-routed JSON compatibility, complete website extraction and lab names.
+- No live customer delivery, real provider request or actual website crawl was performed; provider/website/delivery fixtures are synthetic.
+- Chromium executable is unavailable in the environment; responsive layout and browser click-through remain unverified.
+
 # NX Agent Hub v1.6.1 verification
 
 - TypeScript and Vite production build: PASS.

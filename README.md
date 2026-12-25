@@ -1,3 +1,16 @@
+# NX Agent Hub v1.7 — Guided service and booking assistant
+
+The recommended **Fast hybrid** engine handles narrow, independent actions using the approved catalogue and customer memory, without waiting for a remote model. Complex, ambiguous or unsupported queries still use the configured LLM.
+
+- Sync your website from Knowledge, review imported entries, then approve them. Website sync now retains substantive paragraphs beyond heading cards; contact information is extracted separately. Add verified product / service / FAQ / contact entries manually as needed. Only approved facts are eligible for answers.
+- Clear company-overview, catalogue-information and contact questions use approved facts directly. Genuine enquiries and booking requests gather name, service, site area and specific scope, then mark the case for staff review; no booking, payment, quantity availability, price or appointment is confirmed. Existing configurable required fields remain unchanged.
+- Labelled rapid messages combine into one turn. An enquiry plus a separate contact question can return one grounded reply. Location fragments are excluded as names. Old suspicious field values are flagged for staff review, not silently erased.
+- FreeLLMAPI model ID `auto` remains untouched. Hybrid auto routes allow at least 1,200 output tokens (reasoning and final JSON combined) instead of the former 450 default. When automatic JSON mode gets HTTP 400, try prompt-only once within the same time budget; strict final-response validation remains enforced. Complex provider failures still send nothing and appear as failed/blocked diagnostics. Retry latest failed turns as drafts.
+- Inbox has independent scrolling, visible turn state and corrected search alignment. Leads and Reports distinguish test and WhatsApp conversations. Reports include local workflows and persistent summaries, and replay session names remain intact.
+- The import remains an HTML crawler (15 same-host public HTTPS pages maximum), not a JavaScript browser renderer. New/changed content requires approval. No guarantee of a response-time SLA from free upstream providers.
+
+Upgrade on Windows: stop Hub/QR, back up the SQLite database, `git pull --ff-only`, `upgrade.cmd`, `start-hub.cmd`. Keep dry run on. In Skills choose **Fast hybrid**; in Settings keep your existing FreeLLMAPI model `auto`. Test a fresh named Lab session with a company question, quotation, name, site and booking request. 
+
 # NX Agent Hub v1.6.1 — UI and interaction fixes
 
 This update applies the console prototype's responsive layout and control guidance to the real React/TypeScript application, not its offline mock data. It retains the existing green Karma Fire theme and backend API.
