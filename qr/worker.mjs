@@ -8,7 +8,8 @@ async function post(path,body={}){
  const r=await fetch(base+'/api/qr/'+path,{method:'POST',headers:{Authorization:'Bearer '+env.ADMIN_TOKEN,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
  if(!r.ok)throw Error('Hub HTTP '+r.status);return r.json();
 }
-const client=new wa.Client({authStrategy:new wa.LocalAuth({dataPath:env.QR_SESSION_PATH||'.session'})});
+const puppeteer=env.QR_CHROMIUM_PATH?{executablePath:env.QR_CHROMIUM_PATH,args:env.QR_CHROMIUM_NO_SANDBOX==='true'?['--no-sandbox','--disable-setuid-sandbox','--disable-dev-shm-usage']:[]}:undefined;
+const client=new wa.Client({authStrategy:new wa.LocalAuth({dataPath:env.QR_SESSION_PATH||'.session'}),...(puppeteer?{puppeteer}:{})});
 let status='connecting',busy=false,live=false;
 const incoming=new Map(),outgoing=new Map(),acks=new Map(),results=new Map(),botIds=new Set();
 const push=(map,key,value)=>{map.set(key,value);if(map.size>500)map.delete(map.keys().next().value)};
