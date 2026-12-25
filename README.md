@@ -1,7 +1,6 @@
 <p align="center"><img src="https://raw.githubusercontent.com/ns-matrix/whatsapp-Agent/main/assets/nx-agent-hub-banner.webp" alt="NX Agent Hub banner" width="100%"></p>
-<p align="center"><img src="https://raw.githubusercontent.com/ns-matrix/whatsapp-Agent/main/assets/nx-agent-hub-logo.webp" alt="NX mascot" width="112"></p>
-<h1 align="center">NX Agent Hub</h1>
-<p align="center"><b>AI-powered WhatsApp CRM & automation</b><br>Always on. Always connected.</p>
+<h1 align="center">AI-powered WhatsApp CRM &amp; automation</h1>
+<p align="center">Always on. Always connected.</p>
 
 <p align="center">
 <img src="https://img.shields.io/badge/version-1.9.0-25D366" alt="Version">
@@ -9,6 +8,8 @@
 <img src="https://img.shields.io/badge/Android-Termux-134E4A" alt="Android">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT"></a>
 </p>
+
+<p align="center"><img src="https://raw.githubusercontent.com/ns-matrix/whatsapp-Agent/main/assets/nx-agent-hub-logo.webp" alt="NX mascot" width="112"></p>
 
 ## About
 
