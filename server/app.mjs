@@ -1,3 +1,4 @@
+import {registerCRM,crmTick,crmCanApprove} from './crm.mjs';
 import {initLab,createSession,listSessions,session,reviewSession,quality} from './lab.mjs';
 import {skills,saveSkill,routing,saveRouting} from './skills.mjs';
 import {getFields,saveField,staffValue,noteSave,noteDelete,profile} from './memory.mjs';
@@ -69,8 +70,9 @@ export function createApp(env=process.env,fetcher=fetch){
  const active=new Map();
  async function deliverPending(){const groups=new Map();for(const row of pending()){if(!groups.has(row.contact))groups.set(row.contact,[]);groups.get(row.contact).push(row)}const lists=[...groups.values()];for(let i=0;i<lists.length;i+=4)await Promise.all(lists.slice(i,i+4).map(async rows=>{for(const row of rows)await delivery(row)}));}
 
- let delivering=false;
+ let delivering=false,lastCRMTick=0;
  async function drain({force=true}={}){
+  if(force||Date.now()-lastCRMTick>=5000){crmTick(s);lastCRMTick=Date.now();}
   const cfg=routing(s),jobs=[];
   const groups=s.all("SELECT contact,MAX(received_ms) latest,MAX(retry_at) due,MIN(rowid) seq FROM messages WHERE state IN ('queued','retry_queued','retry_wait') GROUP BY contact ORDER BY seq LIMIT 100");
   for(const group of groups){
@@ -117,6 +119,7 @@ export function createApp(env=process.env,fetcher=fetch){
   r.sendStatus(200);
  });
  app.use('/api',auth);
+ registerCRM(app,s,internalText);
  app.get('/api/lab',(_q,r)=>r.json({sessions:listSessions(s)}));
  app.post('/api/lab',(q,r)=>{try{r.status(201).json(createSession(s,q.body))}catch(e){r.status(400).json({error:e.message})}});
  app.get('/api/lab/:id',(q,r)=>{try{r.json(session(s,q.params.id))}catch(e){r.status(404).json({error:e.message})}});
@@ -210,6 +213,7 @@ export function createApp(env=process.env,fetcher=fetch){
  app.post('/api/review/:id',(q,r)=>{
   if(!['approve','reject'].includes(q.body.action))return r.sendStatus(400);
   const m=s.get("SELECT * FROM messages WHERE id=? AND direction='out' AND state='review'",q.params.id);if(!m)return r.sendStatus(404);
+  if(q.body.action==='approve'&&!crmCanApprove(s,m.id))return r.status(409).json({error:'Customer consent has been withdrawn.'});
   const body=q.body.body??m.body;if(typeof body!=='string'||!body.trim()||body.length>3500||internalText(body))return r.status(400).json({error:'Enter a clean customer-facing reply.'});
   s.run('UPDATE messages SET state=?,body=? WHERE id=?',q.body.action==='approve'?'pending':'rejected',body,m.id);s.log('reply.review',q.body.action);r.json({ok:true});
  });

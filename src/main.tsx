@@ -1,3 +1,4 @@
+import CRM from './CRM';
 import Lab,{Quality} from './Lab';
 import Skills,{CustomerSidebar} from './Skills';
 import React,{useState,useEffect,useCallback,useRef,useMemo} from 'react';
@@ -12,7 +13,7 @@ type Lead={details:string;contact:string;name:string;external:string;channel:str
 type Knowledge={title:string;kind:string;keywords:string;id:string;url:string;text:string;approved:number;updated:string};
 type State={aiRuns:AIRun[];aiStats:{total:number;success:number|null;failed:number|null;skipped:number|null;avgLatency:number|null;local?:number|null;blocked?:number|null};qrLive:boolean;qrStatus:string;knowledgeLastSync:string;live:boolean;replyMode:string;provider:{baseURL:string;model:string;hasKey:boolean;configError:string;lastTest:string};channels:{wa:boolean;telegram:boolean;qr:boolean};contacts:Contact[];messages:Message[];leads:Lead[];knowledge:Knowledge[];logs:{id:number;event:string;detail:string;created:string}[]};
 const navGroups=[
- {label:'Workspace',items:[{name:'Overview',icon:LayoutDashboard},{name:'Inbox',icon:MessagesSquare},{name:'Leads',icon:Users},{name:'Memory',icon:Database}]},
+ {label:'Workspace',items:[{name:'Overview',icon:LayoutDashboard},{name:'Inbox',icon:MessagesSquare},{name:'Leads',icon:Users},{name:'Memory',icon:Database},{name:'CRM',icon:Users}]},
  {label:'Insights',items:[{name:'Reports',icon:FileText},{name:'Quality',icon:ChartNoAxesCombined}]},
  {label:'Agent studio',items:[{name:'Lab',icon:FlaskConical},{name:'Knowledge',icon:BookOpen},{name:'Skills',icon:Bot},{name:'Playground',icon:MessageCircle}]},
  {label:'System',items:[{name:'Settings',icon:Settings2},{name:'Activity',icon:Activity}]}
@@ -72,6 +73,7 @@ function App(){
   <form className="composer" onSubmit={e=>{e.preventDefault();action(async()=>{await api('/reply/'+encodeURIComponent(active.id),'POST',{body:text});setText('')},'Reply queued')}}><input aria-label="Write a manual reply" placeholder="Write a manual reply…" value={text} onChange={e=>setText(e.target.value)} required/><button className="primary" aria-label="Send manual reply" disabled={busy||!text.trim()}><Send size={17}/></button></form></>:<div className="empty chat-empty"><MessagesSquare size={36}/><b>Select a conversation</b><span>Review messages, replies and customer details here.</span></div>}</div>
   {active&&active.channel!=='telegram'&&profileOpen&&<><button className="inspector-backdrop" aria-label="Close customer details" onClick={()=>setProfileOpen(false)}/><CustomerSidebar id={active.id} api={api} open={tab=>{goto('Memory');setMemoryTab(tab)}} close={()=>setProfileOpen(false)}/></>}
  </div></>}
+ {view==='CRM'&&<CRM api={api} onOpenChat={inspect}/>}
  {view==='Leads'&&<LeadManager leads={leads} busy={busy} api={api} action={action} inspect={inspect}/>}
  {view==='Memory'&&<Memory contacts={contacts} initialId={selected} initialTab={memoryTab} api={api} onOpenChat={inspect}/> }
  {view==='Quality'&&<Quality api={api} onOpen={inspect}/>}

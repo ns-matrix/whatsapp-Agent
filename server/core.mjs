@@ -1,3 +1,4 @@
+import {initCRM,crmRule,revokeCRMConsent} from './crm.mjs';
 import {catalogueReply,nextQuestion} from './service-workflow.mjs';
 import {fastPath,explicitEnquiry} from './fast-path.mjs';
 import { DatabaseSync } from 'node:sqlite';
@@ -45,7 +46,7 @@ export function openStore(path,secret){
  const setting=(name,fallback='')=>get('SELECT value FROM settings WHERE key=?',name)?.value??fallback;
  const set=(name,value)=>run('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',name,String(value));
  const log=(event,detail='')=>run('INSERT INTO logs(event,detail,created) VALUES(?,?,?)',event,detail,now());
- const store={db,all,get,run,setting,set,seal,unseal,log};initMemory(store);initSkills(store);return store;
+ const store={db,all,get,run,setting,set,seal,unseal,log};initMemory(store);initSkills(store);initCRM(store);return store;
 }
 const tokens=s=>new Set((String(s).toLowerCase().match(/[\p{L}\p{N}\p{M}]{2,}/gu)||[]).filter(w=>!['the','and','for','with','what','can','you','how','are','this','please','fire','hai','sir','madam','my','of','in','to','is','it','a','want','need'].includes(w)));
 const aliases=[[/\b(amc|annual|maintenance|service|repair|inspection)\b|मेंटेनेंस|देखभाल/i,'maintenance inspection amc'],[/\b(hydrant|hose|pump)\b|हाइड्रेंट/i,'hydrant pump'],[/\b(alarm|detector|smoke)\b|अलार्म/i,'alarm detector'],[/\b(sprinkler)\b|स्प्रिंकलर/i,'sprinkler'],[/\b(suppression)\b|सप्रेशन/i,'suppression'],[/\b(quote|quotation|estimate|price|cost|rate|charges)\b|कीमत|भाव/i,'quotation pricing enquiry'],[/\b(site|location|address|office|contact)\b/i,'site contact location']];
@@ -185,8 +186,9 @@ export function intake(s,{channel,external,name,body,id,created=now()}){
  if(s.get('SELECT id FROM messages WHERE id=?',key))return null;
  const cid=channel+':'+external;
  s.run('INSERT INTO contacts(id,channel,external,name,updated) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated,name=COALESCE(excluded.name,contacts.name)',cid,channel,external,typeof name==='string'?name.slice(0,100):null,created);
+ if(['qr','wa'].includes(channel)&&/^(stop|unsubscribe|do not message me|don't message me)[!. ]*$/i.test(body.trim()))revokeCRMConsent(s,cid);
  s.run('INSERT INTO messages(id,contact,direction,body,state,created,received_ms) VALUES(?,?,?,?,?,?,?)',key,cid,'in',body.slice(0,8000),'queued',created,Date.now());
- s.run("UPDATE messages SET state='superseded' WHERE contact=? AND direction='out' AND state IN ('pending','review') AND origin IN ('llm','llm_unstructured','rule','skill')",cid);
+ s.run("UPDATE messages SET state='superseded' WHERE contact=? AND direction='out' AND state IN ('pending','review') AND origin IN ('llm','llm_unstructured','rule','skill','crm_rule')",cid);
  s.log('message.received',channel);return key;
 }
 export async function processMessage(s,id,env,fetcher=fetch,options={}){
@@ -217,6 +219,7 @@ export async function processMessage(s,id,env,fetcher=fetch,options={}){
  const skip=(intent,summary)=>{recordRun(s,m,{intent,summary});mark('handled');s.log('ai.skipped',intent);};
  if(/^\[(?:unsupported attachment|empty message)/i.test(text)){skip('attachment','Unsupported media; no automatic response.');return;}
  if(!personal&&!/[\p{L}\p{N}]/u.test(text)){skip('reaction','Emoji or reaction only; no automatic response.');return;}
+ if(optout)revokeCRMConsent(s,c.id);
  if(c.mode==='human'&&!danger){if(!personal&&prevLead)updateLead(s,c.id,text,captureMemory(s,c.id,id,extractEvidence(inbound)));skip('human_handover','Staff is handling this conversation.');return;}
  let reply='',refs=[],details={},modelLead=false,origin='rule',forceReview=retry,canonical=null;
  if(danger)reply='If there is an active fire, move to a safe place and contact local emergency services immediately. Do not wait for a business reply. Our team can review this conversation.';
@@ -232,6 +235,7 @@ export async function processMessage(s,id,env,fetcher=fetch,options={}){
   if(office?.url?.startsWith('https://'))refs=[office.url];
   recordRun(s,m,{status:'rule',intent:'office_location',summary:'Verified address lookup; no address inferred from customer site.',nextAction:'Confirm office address if needed'});
  }
+ else if(!personal&&!retry&&crmRule(s,text)){const rule=crmRule(s,text);reply=rule.reply;origin='crm_rule';forceReview=true;recordRun(s,m,{status:'rule',intent:'other',summary:'Configured exact-match automation',nextAction:'Review automation reply'});}
  else{
   const memory=personal?null:buildMemoryContext(s,c.id,id,text);
   const lastQuestion=s.get("SELECT body FROM messages WHERE contact=? AND direction='out' AND state IN ('sent','simulated') AND origin IN ('skill','llm','manual') AND rowid<? ORDER BY rowid DESC LIMIT 1",c.id,lastSeq)?.body||'';

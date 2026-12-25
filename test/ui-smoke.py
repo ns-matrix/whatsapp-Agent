@@ -97,6 +97,28 @@ with tempfile.TemporaryDirectory() as temp:
             page.get_by_text("Saved",exact=True).wait_for()
             page.get_by_role("button",name="Benchmark saved models").click()
             page.get_by_text("Valid JSON",exact=True).wait_for()
+            # Local CRM screens and edit/save flow (synthetic catalogue only).
+            page.get_by_role("button",name="CRM",exact=True).click()
+            page.get_by_role("heading",name="Customer operations").wait_for()
+            page.get_by_role("tab",name="Catalogue").click()
+            page.get_by_role("button",name="New",exact=True).click()
+            page.get_by_label("Product / service",exact=True).fill("UI fixture product")
+            page.get_by_label("Unit price (INR)",exact=True).fill("120")
+            page.get_by_role("button",name="Save",exact=True).click()
+            page.get_by_text("UI fixture product",exact=True).wait_for()
+            page.get_by_role("tab",name="Calendar").click()
+            page.get_by_role("button",name="Add resource").click()
+            page.get_by_label("Person / room",exact=True).fill("UI fixture resource")
+            page.get_by_role("button",name="Save",exact=True).click()
+            page.get_by_text("UI fixture resource",exact=True).wait_for()
+            for width in [390,768,1440]:
+                page.set_viewport_size({"width":width,"height":900})
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), width
+            page.get_by_role("tab",name="Campaigns").click()
+            page.get_by_role("button",name="New",exact=True).click()
+            page.get_by_text("No opted-in QR contacts.",exact=True).wait_for()
+            page.keyboard.press("Escape")
+            assert page.get_by_role("dialog").count()==0
             page.get_by_role("button",name="Settings",exact=True).click()
             page.get_by_label("Base URL").fill("http://127.0.0.1:31415/v1")
             page.get_by_label("Model ID").fill("test-model")

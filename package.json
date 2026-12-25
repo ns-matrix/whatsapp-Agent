@@ -1,6 +1,6 @@
 {
   "name": "nx-agent-hub",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,7 +11,8 @@
     "build": "tsc --noEmit && vite build",
     "start": "node --env-file-if-exists=.env server/index.mjs",
     "test": "node --test test/*.test.mjs",
-    "ui": "vite --host 127.0.0.1"
+    "ui": "vite --host 127.0.0.1",
+    "mcp": "node --env-file-if-exists=.env server/crm-mcp.mjs"
   },
   "dependencies": {
     "express": "^5.1.0",

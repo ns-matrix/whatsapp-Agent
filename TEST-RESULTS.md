@@ -66,3 +66,9 @@
 - All previous LLM, lead, webhook, catalogue, QR and upgrade tests: PASS.
 - No real customer messages sent; mock LLM and synthetic events.
 - Browser smoke test not run: Chromium unavailable. Local live LLM/QR and UI verification pending.
+
+## v1.8.0 local CRM
+- Node v24.24.0: 65/65 automated tests passed, including existing regression set and new local CRM functional / read-only MCP discovery tests.
+- TypeScript and Vite production build passed (1,583 modules).
+- No live sends: CRM tests use in-memory SQLite, synthetic QR IDs, disabled delivery and a network-denying stub. Campaign and booking drafts are idempotent and consent withdrawal rejects unsent drafts.
+- Added browser UI smoke steps for CRM catalogue, calendar, campaign and viewport controls. Not executed in this environment: Chromium wrapper exists but its binary is missing; run on a machine with Playwright Chromium installed. No real QR scan or provider call was performed.

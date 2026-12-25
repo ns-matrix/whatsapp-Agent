@@ -1,3 +1,9 @@
+# NX Agent Hub v1.8.0 — Local CRM operations
+
+New CRM area: contact assignments and tags, consent, automated deal intake, pipeline, approved product catalogue, order snapshots, resource booking and conflict prevention, reminder/campaign review queues, exact-match automation and a read-only local MCP bridge. No cloud database needed. See [local CRM guide](CRM-LOCAL.md) for setup, delivery safeguards and limitations.
+
+Upgrade: stop Hub/QR, back up local data, `git pull --ff-only`, `upgrade.cmd`, `start-hub.cmd`.
+
 # NX Agent Hub v1.7.1 — Workspace UI
 
 UI-only update: consolidated the old cascading styles into a single responsive design system. Grouped navigation; real conversation previews and filters; independent inbox scrolling; mobile list/chat navigation; collapsible customer inspector; direct Profile and Notes actions; cleaner diagnostics, tables, forms and focus states. The application remains React/TypeScript with its existing Node backend. No agent, provider, CRM or delivery settings are changed.
