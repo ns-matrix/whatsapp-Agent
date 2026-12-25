@@ -1,3 +1,11 @@
+# NX Agent Hub v1.6.1 verification
+
+- TypeScript and Vite production build: PASS.
+- Node functional suite: 56 passed, 0 failed.
+- Added optional Playwright checks for long QR aliases, horizontal scroll containment, Memory tabs/workflow/open chat, disabled empty send, narrow viewport and navigation dismissal.
+- Browser smoke execution attempted; unavailable Chromium executable prevents running browser assertions. Visual and click-through checks remain unverified.
+- No live provider or customer sends were made. No changes to backend message processing or LLM model selection.
+
 # NX Agent Hub v1.6 verification
 - TypeScript and Vite production build: PASS.
 - Functional suite: 56 checks passed (49 prior and 7 new regression tests).

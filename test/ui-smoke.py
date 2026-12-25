@@ -20,7 +20,7 @@ class MockLLM(BaseHTTPRequestHandler):
 mock=ThreadingHTTPServer(("127.0.0.1",0),MockLLM)
 threading.Thread(target=mock.serve_forever,daemon=True).start()
 with tempfile.TemporaryDirectory() as temp:
-    env={**os.environ,"ADMIN_TOKEN":TOKEN,"CONFIG_SECRET":"local-test-only-secret","DB_PATH":str(Path(temp)/"test.sqlite"),"PORT":PORT,"HOST":"127.0.0.1","LIVE_SEND":"false","LLM_BASE_URL":"http://127.0.0.1:"+str(mock.server_port)+"/v1","LLM_MODEL":"mock-ui","LLM_API_KEY":"","KNOWLEDGE_AUTO_SYNC":"false","QR_ENABLED":"false"}
+    env={**os.environ,"ADMIN_TOKEN":TOKEN,"CONFIG_SECRET":"local-test-only-secret","DB_PATH":str(Path(temp)/"test.sqlite"),"PORT":PORT,"HOST":"127.0.0.1","LIVE_SEND":"false","LLM_BASE_URL":"http://127.0.0.1:"+str(mock.server_port)+"/v1","LLM_MODEL":"mock-ui","LLM_API_KEY":"","KNOWLEDGE_AUTO_SYNC":"false","QR_ENABLED":"true"}
     server=subprocess.Popen(["node","server/index.mjs"],cwd=ROOT,env=env)
     try:
         url="http://127.0.0.1:"+PORT
@@ -51,6 +51,28 @@ with tempfile.TemporaryDirectory() as temp:
             page.get_by_text("I can record your quotation request for 10 extinguishers",exact=False).wait_for()
             page.get_by_role("button",name="Leads",exact=True).click()
             page.get_by_text("I need a quotation for 10 extinguishers",exact=True).wait_for()
+            # Synthetic long QR identity, without an adapter or external delivery.
+            response=page.request.post(url+"/api/qr/inbound",
+                headers={"Authorization":"Bearer "+TOKEN},
+                data={"id":"ui-long-id-fixture","external":"1234567890123456789012345678901234567890@lid","body":"Hello"})
+            assert response.ok
+            page.get_by_role("button",name="Memory",exact=True).click()
+            page.get_by_role("textbox",name="Search customer").fill("12345678901234567890")
+            long_contact=page.locator(".memory-list .contact").first
+            long_contact.wait_for()
+            long_contact.click()
+            page.get_by_role("button",name="Open chat").wait_for()
+            assert page.locator(".memory-list").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
+            assert long_contact.locator("b").evaluate("(el) => el.scrollWidth > el.clientWidth")
+            page.get_by_role("button",name="Audit",exact=True).click()
+            page.get_by_role("heading",name="Data change record").wait_for()
+            page.get_by_role("button",name="Configure workflow").click()
+            page.get_by_role("heading",name="Enquiry collection flow").wait_for()
+            page.get_by_role("button",name="Customer profiles").click()
+            page.get_by_role("button",name="Open chat").click()
+            page.get_by_role("heading",name="Conversation inbox").wait_for()
+            assert page.locator(".contacts").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
+            assert page.get_by_role("button",name="Send manual reply").is_disabled()
             page.get_by_role("button",name="Reports",exact=True).click()
             page.get_by_role("heading",name="Conversation intelligence").wait_for()
             page.get_by_role("button",name="Skills",exact=True).click()
@@ -69,6 +91,14 @@ with tempfile.TemporaryDirectory() as temp:
             page.set_viewport_size({"width":390,"height":844})
             page.get_by_role("heading",name="Agent settings").wait_for()
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            page.get_by_role("button",name="Toggle navigation").click()
+            page.get_by_role("button",name="Memory",exact=True).click()
+            page.get_by_role("heading",name="Customer memory").wait_for()
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            assert page.locator(".memory-list").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
+            page.get_by_role("button",name="Toggle navigation").click()
+            page.keyboard.press("Escape")
+            assert page.get_by_role("button",name="Toggle navigation").get_attribute("aria-expanded")=="false"
             assert not errors, errors
             browser.close()
             print("PASS: login, hybrid playground, lead capture, routing, benchmark, provider settings, mobile viewport; no browser errors.")

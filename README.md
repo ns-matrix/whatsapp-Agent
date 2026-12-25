@@ -1,3 +1,15 @@
+# NX Agent Hub v1.6.1 — UI and interaction fixes
+
+This update applies the console prototype's responsive layout and control guidance to the real React/TypeScript application, not its offline mock data. It retains the existing green Karma Fire theme and backend API.
+
+- Memory, Inbox, and Lab contact lists truncate long names/WhatsApp IDs and retain full identity in the selected profile or tooltip; lists scroll vertically.
+- Buttons have consistent sizing, wrap where needed, focus/disabled states and accessible names. Mobile navigation has a dismissible backdrop and Escape support.
+- Memory opens the selected or first eligible customer, ignores stale profile fetch results, preserves workflow, profile tabs and export. Playground review controls use the existing review endpoint; empty sends and nonexistent sandbox inbox links are disabled.
+- Admin token reveal is local to the login input; credentials, model configuration, data and delivery settings are not changed.
+- Desktop and mobile layout checks are included in `test/ui-smoke.py`. To run locally after building, install Python Playwright and its Chromium browser (`python -m playwright install chromium`), then run `python test/ui-smoke.py`. It uses temporary storage and a mocked LLM with live sends disabled.
+
+Windows: stop the launcher, back up your database, run `git pull --ff-only`, `upgrade.cmd`, and `start-hub.cmd`. 
+
 # NX Agent Hub v1.6 — final-answer gate and conversation lab
 
 Stop Hub and QR workers, back up the existing SQLite database, then `git pull --ff-only`, `upgrade.cmd`, and `start-hub.cmd`. Existing configuration, model selection and sessions are retained. Keep external delivery disabled during evaluation.
