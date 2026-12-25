@@ -1,5 +1,5 @@
-<p align="center"><img src="assets/nx-agent-hub-banner.webp" alt="NX Agent Hub banner" width="100%"></p>
-<p align="center"><img src="assets/nx-agent-hub-logo.webp" alt="NX mascot" width="112"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/ns-matrix/whatsapp-Agent/main/assets/nx-agent-hub-banner.webp" alt="NX Agent Hub banner" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/ns-matrix/whatsapp-Agent/main/assets/nx-agent-hub-logo.webp" alt="NX mascot" width="112"></p>
 <h1 align="center">NX Agent Hub</h1>
 <p align="center"><b>AI-powered WhatsApp CRM & automation</b><br>Always on. Always connected.</p>
 
