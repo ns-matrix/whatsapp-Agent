@@ -1,4 +1,9 @@
-![NX Agent Hub Android](android/logo.svg)
+<p align="center">
+  <img src="assets/nx-agent-hub-banner.webp" alt="NX Agent Hub — AI-powered WhatsApp CRM" width="100%">
+</p>
+<p align="center">
+  <img src="assets/nx-agent-hub-logo.webp" alt="NX Agent Hub pixel-art mascot" width="120">
+</p>
 
 # Android / Termux 24/7 deployment (experimental)
 
