@@ -1,3 +1,4 @@
+import {labelledFields,isServiceEvidence,canonicalService,extinguisherMention} from './enquiry.mjs';
 import {randomUUID} from 'node:crypto';
 const now=()=>new Date().toISOString();
 const trim=(v,n=500)=>typeof v==='string'?v.trim().slice(0,n):'';
@@ -70,14 +71,17 @@ export function captureMemory(s,cid,messageId,candidate){
  ensureLegacy(s,cid);
  const accepted={};const rows=s.all("SELECT id,body,rowid AS seq FROM messages WHERE contact=? AND direction='in' AND rowid<=(SELECT rowid FROM messages WHERE id=? AND contact=?) ORDER BY rowid DESC LIMIT 500",cid,messageId,cid);
  for(const f of getFields(s).filter(f=>f.enabled)){
-  const value=trim(candidate[f.key]);if(value.length<2)continue;
+  let value=trim(candidate[f.key]);if(value.length<2&&!(f.key==='quantity'&&/^[1-9]$/.test(value)))continue;
+  if(f.key==='customerName'&&/\b(?:and\s+)?(?:my\s+)?(?:location|site|area|city|requirement|company|quantity)\s+(?:is|at)\b/i.test(value))continue;
   // Location fragments, queries and greetings are not names even if a model labels them that way.
   if(f.key==='customerName'&&(/^(?:from|at|in|site|location|where|what|why|how|hello|hi|need|want|please|yes|no)\b/i.test(value)||/[?\d]/.test(value)))continue;
   // Require an exact offered substring from this customer's inbound messages.
-  const evidence=rows.find(r=>normal(r.body).includes(normal(value)));
+  const evidence=rows.find(r=>(f.key==='quantity'&&/^\d+$/.test(value)?new RegExp('(?:^|[^0-9])'+value+'(?:$|[^0-9])').test(r.body):normal(r.body).includes(normal(value)))||(f.key==='service'&&isServiceEvidence(value,r.body)));
   if(!evidence)continue;
   const prev=s.get('SELECT * FROM customer_memory WHERE contact=? AND field_key=?',cid,f.key);
   if(prev?.locked)continue;
+  if(f.key==='service'&&prev?.value&&extinguisherMention.test(prev.value)&&/^(?:refilling|refill|maintenance|amc|recharge|servicing|new supply)$/i.test(value))continue;
+  if(f.key==='service')value=canonicalService(value,evidence.body);
   const prevSeq=prev?.evidence_id?s.get('SELECT rowid AS seq FROM messages WHERE id=? AND contact=?',prev.evidence_id,cid)?.seq||0:0;
   if(prev?.value&&evidence.seq<prevSeq)continue;
   if(prev?.source==='staff'&&evidence.id!==messageId)continue;
@@ -105,13 +109,17 @@ export function noteSave(s,cid,input,id=null){
 export function noteDelete(s,cid,id){assertContact(s,cid);if(!s.run('DELETE FROM profile_notes WHERE id=? AND contact=?',id,cid).changes)throw Error('Note not found');record(s,cid,'note_deleted','','','','staff');}
 export function profile(s,cid,{before=null,limit=60,includeHistory=true}={}){
  const c=assertContact(s,cid);ensureLegacy(s,cid);
+ const bad=s.get("SELECT * FROM customer_memory WHERE contact=? AND field_key='customerName' AND locked=0",cid);
+ if(bad?.value&&/\b(?:location|site|area|city)\s+is\b/i.test(bad.value)&&bad.evidence_id){const evidence=s.get("SELECT body FROM messages WHERE id=? AND contact=? AND direction='in'",bad.evidence_id,cid);const fixed=labelledFields(evidence?.body||'');if(fixed.customerName){writeValue(s,cid,'customerName',fixed.customerName,'customer',bad.evidence_id,bad.evidence,0);const lead=s.get('SELECT details FROM leads WHERE contact=?',cid);if(lead){const d=parse(lead.details);d.customerName=fixed.customerName;s.run('UPDATE leads SET details=? WHERE contact=?',JSON.stringify(d),cid)}}}
+ const service=s.get("SELECT * FROM customer_memory WHERE contact=? AND field_key='service' AND locked=0",cid);
+ if(service&&/^(?:refilling|refill|recharge|servicing)$/i.test(service.value)&&service.evidence_id&&!s.get("SELECT value FROM customer_memory WHERE contact=? AND field_key='requirement'",cid)?.value&&!s.get("SELECT locked FROM customer_memory WHERE contact=? AND field_key='requirement'",cid)?.locked){const prior=s.all("SELECT id,body FROM messages WHERE contact=? AND direction='in' AND rowid<(SELECT rowid FROM messages WHERE id=?) ORDER BY rowid DESC LIMIT 40",cid,service.evidence_id).find(m=>isServiceEvidence('fire extinguisher',m.body));if(prior){writeValue(s,cid,'service','fire extinguisher','customer',prior.id,prior.body.slice(0,1200),0);const scope=s.get("SELECT locked FROM customer_memory WHERE contact=? AND field_key='requirement'",cid);if(!scope?.locked){writeValue(s,cid,'requirement',service.value,'customer',service.evidence_id,service.evidence||'',0);const l=s.get('SELECT details FROM leads WHERE contact=?',cid);if(l){const d=parse(l.details);d.service='fire extinguisher';d.requirement=service.value;s.run('UPDATE leads SET details=? WHERE contact=?',JSON.stringify(d),cid);}}}}
  const defs=getFields(s),values=s.all('SELECT * FROM customer_memory WHERE contact=?',cid),lead=s.get('SELECT state,details FROM leads WHERE contact=?',cid);
  const byKey=new Map(values.map(v=>[v.field_key,v]));
  const required=defs.filter(f=>f.enabled&&f.required),missing=required.filter(f=>!byKey.get(f.key)?.value),completed=required.length-missing.length;
  let stage=lead?.state==='closed'?'closed':c.mode==='human'?'human_handover':!lead?'new':missing.length?'collecting':'ready_for_review';
  const p=s.get('SELECT * FROM customer_profiles WHERE contact=?',cid);
  const location=byKey.get('siteLocation'),warnings=[];
- const name=byKey.get('customerName');if(name?.value&&!name.locked&&/^(?:from|at|in|site|location|where|what|why|how)\b/i.test(name.value))warnings.push('The captured customer name resembles a location or question. Verify and correct it in Profile.');
+ const name=byKey.get('customerName');if(name?.value&&!name.locked&&/^(?:from|at|in|site|location|where|what|why|how)\b|\b(?:location|site|area|city)\s+is\b/i.test(name.value))warnings.push('The captured customer name resembles a location or question. Verify and correct it in Profile.');
  if(location?.value&&!location.locked&&(location.source==='legacy'||/\?/.test(location.evidence||'')))warnings.push('Site location is based on legacy or question-form evidence. Verify it with the customer before relying on it.');
  const result={warnings,contact:c,fields:defs.map(f=>({...f,memory:byKey.get(f.key)||null})),summary:p?.summary||'',language:p?.language||'',nextAction:p?.next_action||'',summaryMessageId:p?.message_id||'',stage,required:required.length,completed,missing:missing.map(f=>({key:f.key,label:f.label})),leadState:lead?.state||null,notes:s.all('SELECT * FROM profile_notes WHERE contact=? ORDER BY updated DESC LIMIT 100',cid),events:s.all('SELECT * FROM memory_events WHERE contact=? ORDER BY rowid DESC LIMIT 100',cid)};
  if(includeHistory){const b=Number.isInteger(before)&&before>0?before:Number.MAX_SAFE_INTEGER,l=Math.max(1,Math.min(100,Math.floor(Number(limit)||60)));const hist=s.all('SELECT rowid AS seq,* FROM messages WHERE contact=? AND rowid<? ORDER BY rowid DESC LIMIT ?',cid,b,l+1);result.hasMore=hist.length>l;result.history=hist.slice(0,l).reverse();result.before=result.history[0]?.seq||null;result.messageCount=s.get('SELECT COUNT(*) n FROM messages WHERE contact=?',cid).n;}

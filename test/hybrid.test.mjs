@@ -29,7 +29,7 @@ test('complex query calls model with output cap and bounded compact context',asy
 });
 test('expired hybrid turn does not start a provider or generate a fallback',async()=>{
  let calls=0;const {s,drain}=createApp(env,async()=>{calls++;return answer()});
- const id=inq(s,'1','Could you explain the differences?');s.run('UPDATE messages SET received_ms=? WHERE id=?',Date.now()-20000,id);await drain();assert.equal(calls,0);assert.equal(out(s).length,0);assert.equal(s.get('SELECT state FROM messages').state,'ai_failed');s.db.close();
+ const id=inq(s,'1','Could you explain the differences?');s.run('UPDATE messages SET received_ms=? WHERE id=?',Date.now()-130000,id);await drain();assert.equal(calls,0);assert.equal(out(s).length,0);assert.equal(s.get('SELECT state FROM messages').state,'ai_failed');s.db.close();
 });
 test('hedged route does not launch backups when primary completes quickly',async()=>{
  const calls=[];const {s,drain}=createApp(env,async(_u,o)=>{calls.push(JSON.parse(o.body).model);return answer()});

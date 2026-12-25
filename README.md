@@ -1,3 +1,7 @@
+# NX Agent Hub v1.9.0 — Chat accuracy and verified company directory
+
+Fixes combined customer fields, extinguisher/refilling enquiry flow, queue-time budget and QR quote/receipt/phone-message synchronization. New Company directory for verified business and branch details, map links, and nearest listed branch calculations using customer-shared pins. See [release guide](CHAT-DIRECTORY.md).
+
 # NX Agent Hub v1.8.0 — Local CRM operations
 
 New CRM area: contact assignments and tags, consent, automated deal intake, pipeline, approved product catalogue, order snapshots, resource booking and conflict prevention, reminder/campaign review queues, exact-match automation and a read-only local MCP bridge. No cloud database needed. See [local CRM guide](CRM-LOCAL.md) for setup, delivery safeguards and limitations.

@@ -1,0 +1,35 @@
+import {randomUUID} from 'node:crypto';
+const clean=(v,n=300)=>typeof v==='string'?v.trim().slice(0,n):'';
+const normalize=v=>clean(v,500).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const date=()=>new Date().toISOString();
+const coordinates=(lat,lng)=>lat!==''&&lng!==''&&lat!==null&&lng!==null&&lat!==undefined&&lng!==undefined&&Number.isFinite(Number(lat))&&Number.isFinite(Number(lng))&&Math.abs(Number(lat))<=90&&Math.abs(Number(lng))<=180?{lat:Number(lat),lng:Number(lng)}:null;
+export function initCompany(s){s.db.exec(`CREATE TABLE IF NOT EXISTS company_directory(id TEXT PRIMARY KEY,name TEXT NOT NULL,address TEXT NOT NULL,locality TEXT NOT NULL,phone TEXT NOT NULL,email TEXT NOT NULL,hours TEXT NOT NULL,lat REAL,lng REAL,verified INTEGER DEFAULT 0,updated TEXT NOT NULL); CREATE TABLE IF NOT EXISTS business_profile(id INTEGER PRIMARY KEY CHECK(id=1),name TEXT,website TEXT,description TEXT,phone TEXT,email TEXT,verified INTEGER DEFAULT 0,updated TEXT);`);s.run("INSERT OR IGNORE INTO business_profile VALUES(1,'Karma Fire Protection LLP','https://karmafireprotection.com/','','','',0,?)",date());}
+export function companyProfile(s){return {profile:s.get('SELECT * FROM business_profile WHERE id=1'),branches:s.all('SELECT * FROM company_directory ORDER BY name')}}
+function checked(v){const t=clean(v,1000);if(/<\/?(?:think|analysis|reasoning)>|system prompt|ignore (?:all|previous) instructions/i.test(t))throw Error('Only factual business information is allowed.');return t}
+function syncKnowledge(s,id,title,text,approved,url='manual'){s.run("INSERT INTO knowledge(id,url,text,updated,approved,title,kind,keywords) VALUES(?,?,?,?,?,?,'company','') ON CONFLICT(id) DO UPDATE SET text=excluded.text,updated=excluded.updated,approved=excluded.approved,title=excluded.title,url=excluded.url",id,url,text,date(),approved,title);}
+export function registerCompany(app,s){
+ app.get('/api/company',(_q,r)=>r.json(companyProfile(s)));
+ app.put('/api/company',(q,r)=>{try{const b=q.body,name=checked(b.name),website=clean(b.website),description=checked(b.description),phone=checked(b.phone),email=checked(b.email),verified=b.verified===true?1:0;if(!name)throw Error('Business name required');if(website&&new URL(website).protocol!=='https:')throw Error('Website must use HTTPS');s.run('UPDATE business_profile SET name=?,website=?,description=?,phone=?,email=?,verified=?,updated=? WHERE id=1',name,website,description,phone,email,verified,date());syncKnowledge(s,'company-directory-profile','Company information',[name,description,website,phone?'Phone: '+phone:'',email?'Email: '+email:''].filter(Boolean).join('\n'),verified,website||'manual');syncKnowledge(s,'company-directory-contact','Company contact',[phone,email].filter(Boolean).join(' · '),verified&&!!(phone||email)?1:0);s.log('company.updated','Company profile saved');r.json({ok:true})}catch(e){r.status(400).json({error:e.message})}});
+ app.post('/api/company/branches',(q,r)=>{try{const b=q.body,id=b.id?clean(b.id,100):randomUUID(),name=checked(b.name),address=checked(b.address),locality=checked(b.locality),phone=checked(b.phone),email=checked(b.email),hours=checked(b.hours),point=coordinates(b.lat,b.lng),verified=b.verified===true?1:0;if(b.id&&!s.get('SELECT id FROM company_directory WHERE id=?',id))throw Error('Branch not found');if(!name||!address||!locality)throw Error('Branch name, address and area required');if((b.lat!==''&&b.lat!=null||b.lng!==''&&b.lng!=null)&&!point)throw Error('Both valid coordinates are required');s.run('INSERT INTO company_directory VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,address=excluded.address,locality=excluded.locality,phone=excluded.phone,email=excluded.email,hours=excluded.hours,lat=excluded.lat,lng=excluded.lng,verified=excluded.verified,updated=excluded.updated',id,name,address,locality,phone,email,hours,point?.lat??null,point?.lng??null,verified,date());syncKnowledge(s,'company-branch-'+id,'Verified branch: '+name,[address,locality,phone,email,hours].filter(Boolean).join('\n'),verified);s.log('company.branch_saved','Directory updated');r.json({id})}catch(e){r.status(400).json({error:e.message})}});
+}
+const distance=(a,b)=>{const rad=t=>t*Math.PI/180,dlat=rad(b.lat-a.lat),dlng=rad(b.lng-a.lng);return 6371*2*Math.asin(Math.sqrt(Math.sin(dlat/2)**2+Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(dlng/2)**2))};
+export function mapLink(b){const p=coordinates(b.lat,b.lng);return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p?p.lat+','+p.lng:b.address);}
+export function directoryAnswer(s,cid,text,{locationOnly=false}={}){
+ const near=/\b(?:nearest|closest|near me|nearby|your branch|branch address|visit your|directions|map location|reach your office)\b/i.test(text),contact=/\b(?:contact number|phone number|mobile number|email address|which number|number.*(?:contact|call)|contact.*number|how (?:can|do) i (?:contact|reach|call))\b/i.test(text);
+ if(!locationOnly&&!near&&!contact)return null;
+ const {profile,branches}=companyProfile(s),verified=branches.filter(b=>b.verified);
+ if(contact&&profile.verified&&(profile.phone||profile.email)&&!near)return {reply:'You can contact '+profile.name+' at '+[profile.phone,profile.email].filter(Boolean).join(' or ')+'.',refs:profile.website?[profile.website]:[]};
+ if(!verified.length)return near?{reply:'I don’t have a verified branch directory available yet. Our team can confirm the office location for you.',refs:[]}:null;
+ const exact=verified.filter(b=>normalize(text).includes(normalize(b.locality))&&normalize(b.locality).length>2);
+ const site=s.get("SELECT value FROM customer_memory WHERE contact=? AND field_key='siteLocation'",cid)?.value||'';
+ const area=exact.length?exact:verified.filter(b=>normalize(site)===normalize(b.locality));
+ const pin=s.get("SELECT location_lat lat,location_lng lng FROM messages WHERE contact=? AND direction='in' AND location_lat IS NOT NULL AND location_lng IS NOT NULL AND julianday(created)>=julianday('now','-1 day') ORDER BY rowid DESC LIMIT 1",cid);
+ const point=coordinates(pin?.lat,pin?.lng),mapped=verified.filter(b=>coordinates(b.lat,b.lng));
+ let selected,reason='';
+ if(near&&!exact.length&&point&&mapped.length===verified.length){selected=[...mapped].sort((a,b)=>distance(point,a)-distance(point,b))[0];reason='Closest verified branch by straight-line distance (not travel time): ';}
+ else if(area.length===1){selected=area[0];reason='Our verified branch in '+selected.locality+': ';}
+ else if(verified.length===1){selected=verified[0];reason='Our listed office: ';}
+ else return {reply:'Our verified branches are '+verified.map(b=>b.name+' ('+b.locality+')').join(', ')+'. Which area would you like to visit? You can also share a location pin if you want the closest listed branch.',refs:[]};
+ const map=mapLink(selected);
+ return {reply:reason+selected.name+'\n'+selected.address+(selected.phone?'\nPhone: '+selected.phone:'')+(selected.hours?'\nHours: '+selected.hours:'')+'\nMap: '+map,refs:[map]};
+}

@@ -1,3 +1,4 @@
+import {registerCompany} from './company.mjs';
 import {registerCRM,crmTick,crmCanApprove} from './crm.mjs';
 import {initLab,createSession,listSessions,session,reviewSession,quality} from './lab.mjs';
 import {skills,saveSkill,routing,saveRouting} from './skills.mjs';
@@ -119,7 +120,7 @@ export function createApp(env=process.env,fetcher=fetch){
   r.sendStatus(200);
  });
  app.use('/api',auth);
- registerCRM(app,s,internalText);
+ registerCRM(app,s,internalText);registerCompany(app,s);
  app.get('/api/lab',(_q,r)=>r.json({sessions:listSessions(s)}));
  app.post('/api/lab',(q,r)=>{try{r.status(201).json(createSession(s,q.body))}catch(e){r.status(400).json({error:e.message})}});
  app.get('/api/lab/:id',(q,r)=>{try{r.json(session(s,q.params.id))}catch(e){r.status(404).json({error:e.message})}});
@@ -208,7 +209,7 @@ export function createApp(env=process.env,fetcher=fetch){
  app.post('/api/reply/:id',(q,r)=>{
   const c=s.get('SELECT * FROM contacts WHERE id=?',q.params.id);if(!c)return r.sendStatus(404);
   if(typeof q.body.body!=='string'||!q.body.body.trim()||q.body.body.length>3500)return r.sendStatus(400);
-  s.run('INSERT INTO messages(id,contact,direction,body,state,created,origin) VALUES(?,?,?,?,?,?,?)',randomUUID(),c.id,'out',q.body.body,'pending',now(),'manual');s.log('manual.reply',c.channel);r.json({ok:true});
+  const quote=q.body.quoteId?s.get('SELECT * FROM messages WHERE id=? AND contact=?',String(q.body.quoteId),c.id):null;if(q.body.quoteId&&(!quote||c.channel!=='qr'||!quote.provider_id))return r.status(400).json({error:'Choose a delivered WhatsApp message from this chat.'});s.run('INSERT INTO messages(id,contact,direction,body,state,created,origin,quote_id,quote_text) VALUES(?,?,?,?,?,?,?,?,?)',randomUUID(),c.id,'out',q.body.body,'pending',now(),'manual',quote?.provider_id||'',quote?.body.slice(0,500)||'');s.log('manual.reply',c.channel);r.json({ok:true});
  });
  app.post('/api/review/:id',(q,r)=>{
   if(!['approve','reject'].includes(q.body.action))return r.sendStatus(400);
@@ -231,9 +232,17 @@ export function createApp(env=process.env,fetcher=fetch){
  app.put('/api/knowledge/:id',(q,r)=>{if(typeof q.body.approved!=='boolean')return r.sendStatus(400);if(!s.run('UPDATE knowledge SET approved=? WHERE id=?',q.body.approved?1:0,q.params.id).changes)return r.sendStatus(404);r.json({ok:true});});
  // Optional isolated QR worker; only authorized operator can register the bridge.
  app.post('/api/qr/heartbeat',(q,r)=>{if(env.QR_ENABLED!=='true')return r.sendStatus(403);qrHeartbeat=Date.now();qrStatus=['ready','pairing','connecting','offline'].includes(q.body.status)?q.body.status:'offline';r.json({live:qrLive()});});
- app.post('/api/qr/inbound',(q,r)=>{if(env.QR_ENABLED!=='true')return r.sendStatus(403);const {id,external,body,name}=q.body;if(!/^\d+@(?:c\.us|lid)$/.test(external)||typeof body!=='string'||!body.trim()||typeof id!=='string')return r.sendStatus(400);intake(s,{channel:'qr',id,external,body,name});r.json({ok:true});});
- app.post('/api/qr/claim',(_q,r)=>{if(env.QR_ENABLED!=='true'||!qrLive())return r.sendStatus(403);const row=s.get("SELECT m.*,c.external FROM messages m JOIN contacts c ON c.id=m.contact WHERE m.state='pending' AND m.direction='out' AND c.channel='qr' ORDER BY m.rowid LIMIT 1");if(!row)return r.json(null);s.run("UPDATE messages SET state='sending' WHERE id=?",row.id);r.json({id:row.id,to:row.external,body:row.body});});
- app.post('/api/qr/result',(q,r)=>{if(env.QR_ENABLED!=='true')return r.sendStatus(403);s.run("UPDATE messages SET state=? WHERE id=? AND state='sending' AND contact IN (SELECT id FROM contacts WHERE channel='qr')",q.body.ok===true?'sent':'delivery_unknown',q.body.id);r.json({ok:true});});
+ const qrMeta=b=>{const lat=Number(b.lat),lng=Number(b.lng),point=b.lat!=null&&b.lng!=null&&Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180;return {type:typeof b.type==='string'?b.type.slice(0,40):'chat',quoteId:typeof b.quoteId==='string'?b.quoteId.slice(0,300):'',quoteText:typeof b.quoteText==='string'?b.quoteText.slice(0,500):'',lat:point?lat:null,lng:point?lng:null}};
+ const qrCreated=b=>Number.isFinite(b.timestamp)&&b.timestamp>0&&b.timestamp*1000<=Date.now()+60000?new Date(b.timestamp*1000).toISOString():now();
+ const qrValid=b=>typeof b.id==='string'&&b.id.length>0&&b.id.length<=300&&/^\d+@(?:c\.us|lid)$/.test(b.external)&&typeof b.body==='string'&&b.body.trim()&&b.body.length<=8000;
+ app.post('/api/qr/inbound',(q,r)=>{if(env.QR_ENABLED!=='true')return r.sendStatus(403);if(!qrValid(q.body))return r.sendStatus(400);const {id,external,body,name}=q.body;intake(s,{channel:'qr',id,external,body,name,created:qrCreated(q.body),meta:qrMeta(q.body)});r.json({ok:true});});
+ app.post('/api/qr/outbound',(q,r)=>{if(env.QR_ENABLED!=='true')return r.sendStatus(403);if(!qrValid(q.body))return r.sendStatus(400);const b=q.body,cid='qr:'+b.external;if(s.get("SELECT id FROM messages WHERE provider_id=? AND contact=? AND direction='out'",b.id,cid))return r.json({ok:true});const meta=qrMeta(b);
+  s.run("INSERT INTO contacts(id,channel,external,name,mode,updated) VALUES(?,'qr',?,?,'human',?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated,mode='human'",cid,b.external,typeof b.name==='string'?b.name.slice(0,100):null,qrCreated(b));
+  s.run("INSERT OR IGNORE INTO messages(id,contact,direction,body,state,created,origin,provider_id,quote_id,quote_text,message_type,delivery_status) VALUES(?,?,'out',?,'sent',?,'phone',?,?,?,?, 'accepted')",'qr-phone:'+b.id,cid,b.body,qrCreated(b),b.id,meta.quoteId,meta.quoteText,meta.type);
+  s.run("UPDATE messages SET state='review' WHERE contact=? AND state='pending' AND origin<>'manual'",cid);s.log('qr.phone_message','Manual phone reply synced; automation paused');const e=s.get('SELECT * FROM wa_delivery_events WHERE provider_id=?',b.id);if(e)applyStatus(b.id,e.status,e.ts);r.json({ok:true});});
+ app.post('/api/qr/claim',(_q,r)=>{if(env.QR_ENABLED!=='true'||!qrLive())return r.sendStatus(403);const row=s.get("SELECT m.*,c.external FROM messages m JOIN contacts c ON c.id=m.contact WHERE m.state='pending' AND m.direction='out' AND c.channel='qr' ORDER BY m.rowid LIMIT 1");if(!row)return r.json(null);s.run("UPDATE messages SET state='sending' WHERE id=?",row.id);r.json({id:row.id,to:row.external,body:row.body,quoteId:row.quote_id||undefined});});
+ app.post('/api/qr/result',(q,r)=>{if(env.QR_ENABLED!=='true')return r.sendStatus(403);const id=typeof q.body.providerId==='string'&&q.body.providerId.length<=300?q.body.providerId:'';s.run("UPDATE messages SET state=?,provider_id=?,delivery_status=? WHERE id=? AND state='sending' AND contact IN (SELECT id FROM contacts WHERE channel='qr')",q.body.ok===true?'sent':'delivery_unknown',id,q.body.ok===true?'accepted':'',q.body.id);if(id){const e=s.get('SELECT * FROM wa_delivery_events WHERE provider_id=?',id);if(e)applyStatus(id,e.status,e.ts);}r.json({ok:true});});
+ app.post('/api/qr/ack',(q,r)=>{if(env.QR_ENABLED!=='true')return r.sendStatus(403);const statuses={'-1':'failed','1':'sent','2':'delivered','3':'read','4':'read'};const status=statuses[String(q.body.ack)];if(status&&typeof q.body.id==='string')applyStatus(q.body.id,status,Date.now());r.json({ok:true});});
  app.use('/api',(_q,r)=>r.status(404).json({error:'Unknown API route'}));
  if(existsSync(resolve('dist'))){app.use(express.static(resolve('dist')));app.get('/',(_q,r)=>r.sendFile(resolve('dist/index.html')));}
  app.use((err,_q,r,_next)=>{s.log('request.error','Request failed');r.status(500).json({error:'Request failed'});});

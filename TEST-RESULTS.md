@@ -72,3 +72,8 @@
 - TypeScript and Vite production build passed (1,583 modules).
 - No live sends: CRM tests use in-memory SQLite, synthetic QR IDs, disabled delivery and a network-denying stub. Campaign and booking drafts are idempotent and consent withdrawal rejects unsent drafts.
 - Added browser UI smoke steps for CRM catalogue, calendar, campaign and viewport controls. Not executed in this environment: Chromium wrapper exists but its binary is missing; run on a machine with Playwright Chromium installed. No real QR scan or provider call was performed.
+
+## v1.9.0 — Chat and company directory
+- Node v24.24.0: 69/69 tests passed, including four new end-to-end or regression tests for the reported typo/refilling sequence, execution budget, verified company directory + QR receipt/quote/phone message handling, and evidence-based repair of old customer records.
+- TypeScript/Vite production build passed (1,584 modules). QR worker and server syntax checks passed.
+- All new tests used sandbox or synthetic IDs, local SQLite memory databases, dry run and mocked/denied outbound calls. No real WhatsApp messages were sent; actual QR pairing, live receipt events and browser visual rendering were not tested in this environment.
