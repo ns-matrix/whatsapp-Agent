@@ -1,3 +1,9 @@
+# NX Agent Hub v1.7.1 — Workspace UI
+
+UI-only update: consolidated the old cascading styles into a single responsive design system. Grouped navigation; real conversation previews and filters; independent inbox scrolling; mobile list/chat navigation; collapsible customer inspector; direct Profile and Notes actions; cleaner diagnostics, tables, forms and focus states. The application remains React/TypeScript with its existing Node backend. No agent, provider, CRM or delivery settings are changed.
+
+Upgrade: stop Hub/QR, back up the database, `git pull --ff-only`, `upgrade.cmd`, `start-hub.cmd`. Keep dry run enabled for testing. See [UI design](UI-DESIGN.md) and [verification](TEST-RESULTS.md).
+
 # NX Agent Hub v1.7 — Guided service and booking assistant
 
 The recommended **Fast hybrid** engine handles narrow, independent actions using the approved catalogue and customer memory, without waiting for a remote model. Complex, ambiguous or unsupported queries still use the configured LLM.

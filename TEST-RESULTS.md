@@ -1,3 +1,10 @@
+# NX Agent Hub v1.7.1 verification
+
+- TypeScript/Vite production build: PASS.
+- Node functional tests: 63 passed, 0 failed.
+- Browser smoke suite extended for inbox filters, inspector toggle, Profile/Notes navigation, mobile list-to-chat flow and viewport overflow checks at 390/768/1024/1440.
+- Chromium executable missing in the execution environment; browser smoke/visual verification has not run. No live WhatsApp sends or real model calls.
+
 # NX Agent Hub v1.7 verification
 
 - Production build: PASS. Node functional suite: 63 passed, 0 failed (56 previous + 7 new).

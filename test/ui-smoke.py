@@ -76,6 +76,17 @@ with tempfile.TemporaryDirectory() as temp:
             page.get_by_role("heading",name="Conversation inbox").wait_for()
             assert page.locator(".contacts").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
             assert page.get_by_role("button",name="Send manual reply").is_disabled()
+            # Conversation filter and collapsible customer inspector.
+            page.get_by_role("combobox",name="Filter conversations").select_option("live")
+            assert page.locator(".contact-list .avatar-sandbox").count()==0
+            page.get_by_role("button",name="Hide customer details",exact=True).click()
+            assert page.locator("#customer-inspector").count()==0
+            page.get_by_role("button",name="Show customer details",exact=True).click()
+            page.locator("#customer-inspector").wait_for()
+            page.get_by_role("button",name="Notes (0) & history").click()
+            page.get_by_role("heading",name="Internal notes").wait_for()
+            page.get_by_role("button",name="Open chat").click()
+            page.get_by_role("heading",name="Conversation inbox").wait_for()
             page.get_by_role("button",name="Reports",exact=True).click()
             page.get_by_role("heading",name="Conversation intelligence").wait_for()
             page.get_by_role("button",name="Skills",exact=True).click()
@@ -102,6 +113,20 @@ with tempfile.TemporaryDirectory() as temp:
             page.get_by_role("button",name="Toggle navigation").click()
             page.keyboard.press("Escape")
             assert page.get_by_role("button",name="Toggle navigation").get_attribute("aria-expanded")=="false"
+            # Mobile inbox is a two-step list/chat flow with a back control.
+            page.get_by_role("button",name="Open chat").click()
+            page.get_by_role("heading",name="Conversation inbox").wait_for()
+            page.get_by_role("button",name="Back to conversations").click()
+            assert page.locator(".contacts").is_visible()
+            page.locator(".contact-list .contact").first.click()
+            assert page.locator(".chat").is_visible()
+            page.get_by_role("button",name="Show customer details",exact=True).click()
+            page.locator("#customer-inspector").wait_for()
+            page.get_by_role("button",name="Close customer details panel").click()
+            assert page.locator("#customer-inspector").count()==0
+            for width in [390,768,1024,1440]:
+                page.set_viewport_size({"width":width,"height":900})
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), width
             assert not errors, errors
             browser.close()
             print("PASS: login, hybrid playground, lead capture, routing, benchmark, provider settings, mobile viewport; no browser errors.")
